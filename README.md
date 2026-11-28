@@ -1,0 +1,250 @@
+# FTC Video Analyzer
+
+Three parts that work together:
+
+| Part | Folder | What it does |
+|---|---|---|
+| **Desktop app** | `desktop/` (wraps `backend/` + `frontend/`) | Runs on the team laptop: receives videos, stores them, tagging, stats, reports |
+| **Android recorder** | `recorder/` | Films matches with filming rules enforced, uploads them to the laptop over Wi-Fi |
+| Backend + web UI | `backend/`, `frontend/` | The engine the desktop app runs; also usable on their own for development |
+
+**What is and isn't automatic yet:** recording, upload, storage, and all the stats math are automatic. Deciding *what happened* in the video (scored, missed, idle) is still tagged by a person. Automatic analysis is the computer vision stage, and it needs footage from the recorder to train on. See "Roadmap to automatic analysis" at the bottom.
+
+This is **Stage 2: the manual MVP**. There is no computer vision yet, so every tag is placed by a person and marked `manual`. The database already has `source`, `confidence`, and `confirmed` fields, so auto-detected tags can be added in Stage 3 and kept separate from human-confirmed ones.
+
+## What works
+
+- Create matches (team number, match, alliance, competition) and upload video (MP4, MOV, WebM, M4V, MKV, up to 4 GB)
+- Play the video with seeking, frame stepping, and speed control
+- **Set match start**: pause on the frame where autonomous begins and press `O`. All times are then shown as match time, split into Autonomous / Transition / TeleOp.
+- Tag actions with one keypress; fix them by changing type, moving to the playhead, or deleting
+- Live stats: scored/attempts, success rate, cycle times, untagged time
+- Report page: period breakdown, cycle-time chart, timeline, untagged stretches, full tag list, plus Print/PDF, CSV, and JSON export
+- Team page: trends across matches and consistency (average ± spread)
+- Export all data as one JSON file (sidebar link)
+
+## Setup
+
+You need **Python 3.11+**, **Node.js 22.12+** (get the LTS from nodejs.org), and **Git**. ffmpeg is optional (used to convert videos the browser can't play).
+
+### 1. Backend (terminal 1)
+
+```bash
+cd backend
+python -m venv .venv
+# Windows:      .venv\Scripts\activate
+# macOS/Linux:  source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload
+```
+
+Check it's running: open http://127.0.0.1:8000/docs and you'll see the API.
+
+### 2. Frontend (terminal 2)
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open **http://localhost:5173**. Leave both terminals running while you work.
+
+### One-terminal mode (optional)
+
+Once you're not editing the frontend: run `npm run build` in `frontend/` once. After that, the backend serves the whole app at http://127.0.0.1:8000.
+
+### Run the tests
+
+```bash
+cd backend
+pytest
+```
+
+## Desktop app (team laptop)
+
+### Run it from source (easiest while developing)
+
+```bash
+cd frontend && npm install && npm run build && cd ..
+pip install -r desktop/requirements-desktop.txt     # inside your backend venv
+python desktop/launcher.py
+```
+
+A native window opens with the dashboard. The app also listens on the local network so the phone can upload. Other devices can only reach the phone upload route, and only with the pairing code; your dashboard and data aren't reachable from the network.
+
+### Downloadable installers (built by GitHub)
+
+`.github/workflows/build-desktop.yml` builds the app on GitHub's own Windows, Mac, and Linux machines, so you don't need one of each.
+
+1. Push this project to a GitHub repo.
+2. For a test build: **Actions** tab → *Build desktop app* → **Run workflow**. When it finishes, download the files under **Artifacts**.
+3. To publish a version people can download:
+   ```bash
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+   This creates a **Release** page with these files attached:
+
+| Computer | File |
+|---|---|
+| Windows 10/11 | `FTC-Video-Analyzer-Setup-0.2.0.exe`: installer with Start-menu and desktop shortcuts, no admin password needed |
+| Windows (no install) | `...-windows-portable.zip` |
+| Mac with Apple chip (M1 or newer) | `...-mac-apple-silicon.zip` |
+| Linux | `...-linux-x64.tar.gz` |
+
+The workflow runs the backend tests first, so a broken build never reaches the Release page. The version number comes from the tag.
+
+**Unsigned app warnings.** The app isn't code-signed (that costs about $100/year from Apple and about $200+/year for a Windows certificate), so the first launch warns:
+- Windows: "Windows protected your PC" → **More info** → **Run anyway**
+- Mac: right-click → **Open** → **Open**. On newer macOS, open it once, then go to System Settings → Privacy & Security → **Open Anyway**.
+
+**Not covered yet:** Intel Macs (built only for Apple chips) and Windows on ARM.
+
+### Build it on a Windows PC (no GitHub needed)
+
+On a Windows computer with Python 3.11+ and Node.js 22+ installed, double-click **`desktop\build-windows.bat`**. It builds the web UI, installs the Python packages into a `.venv`, packages the app, and, if [Inno Setup 6](https://jrsoftware.org/isinfo.php) is installed, makes `desktop\Output\FTC-Video-Analyzer-Setup-0.2.0.exe`. Without Inno Setup you still get the app at `desktop\dist\FTC Video Analyzer\FTC Video Analyzer.exe`.
+
+### Build an installer yourself (other OSes)
+
+Build on the OS you want to ship for (PyInstaller can't cross-compile):
+
+```bash
+cd frontend && npm run build && cd ../desktop
+pip install -r requirements-desktop.txt
+pyinstaller ftc_analyzer.spec --noconfirm
+# Windows only, for the installer (needs Inno Setup 6):
+"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=0.2.0 installer.iss
+```
+
+### Where the app keeps things
+
+- Videos, database, pairing code, and `app.log` are in your user app-data folder: Windows `%APPDATA%\FTC Video Analyzer`, Mac `~/Library/Application Support/FTC Video Analyzer`. Uninstalling or updating the app never deletes them.
+- The first time it runs, Windows Firewall asks about network access. Allow **Private networks**, or the phone can't connect.
+
+## Android recorder (phone)
+
+### Try it on your phone today (free, no build needed)
+
+1. Install **Expo Go** from the Play Store.
+2. On your computer:
+   ```bash
+   cd recorder
+   npm install
+   npx expo start
+   ```
+3. Scan the QR code in the terminal with Expo Go. The app opens on your phone and reloads every time you save a file.
+
+### Install it as a real app (APK)
+
+```bash
+cd recorder
+npx eas-cli@latest build -p android --profile preview
+```
+
+This builds in Expo's cloud (needs a free Expo account) and gives you a link to an `.apk`. Open the link on the phone to install it. The Play Store isn't needed for team use.
+
+### Using it at a competition
+
+1. **Network:** the phone and laptop must be on the same network. Venue Wi-Fi usually blocks devices from talking to each other, so the reliable setup is **the phone's hotspot, with the laptop connected to it**. Uploads over a hotspot stay local and don't use mobile data.
+2. **Pair once:** laptop app → *Phone recorder* → scan the QR code from the phone app.
+3. **Each match:** *Record a match* → enter team number, match, and alliance (the match number auto-increments) → frame the whole field inside the corner guides → record → stop after the match.
+4. The video uploads automatically when the laptop is reachable. If it isn't, it waits on the phone and you can retry later. Retries never create duplicates.
+5. The phone's gyroscope watches for movement during recording. If it moves for more than about a second, the match is flagged on the laptop as a poor fit for automatic analysis.
+
+**What the recorder doesn't do yet:** start and stop automatically from the field sounds. That detection will run on the laptop from the recorded audio, which is why the recorder captures sound.
+
+## How to tag a match
+
+1. **New match**: fill in the form and pick the video.
+2. Scrub to the instant autonomous starts and press **O** (or click *Set match start here*).
+3. Play the video. Press a key the moment each action happens:
+
+| Key | Action | | Key | Video control |
+|---|---|---|---|---|
+| `I` | Intake pollen | | `Space` / `K` | Play / pause |
+| `S` | Scored | | `←` `→` | Back / forward 1 s (Shift: 5 s) |
+| `M` | Missed shot | | `J` / `L` | Back / forward 5 s |
+| `D` | Defense | | `,` `.` | One frame back / forward |
+| `E` | Endgame action | | `O` | Set match start here |
+| `F` | Penalty / foul | | `Backspace` | Delete selected tag (or the last one) |
+
+Tip: tag at 0.5× speed the first few times. Click any tag or timeline marker to jump the video to it.
+
+## The season config: fix this before trusting any numbers
+
+`backend/seasons/biobuzz-2026.json` defines the match periods, the action types, their shortcut keys, and point values. **The period times and action list are placeholders.** Open the BIOBUZZ Competition Manual and:
+
+- Set each period's `start` / `end` in seconds
+- Add, remove, or rename action types to match how the game is actually played (each needs a unique one-letter `shortcut`; `space , . k j l o` are reserved)
+- Set `points` for each action type if you want estimated points (leave `null` and points are hidden)
+- Set `"verified": true` once checked (this removes the warning banner)
+
+Restart the backend after editing. For a new season, copy the file, give it a new `key`, and edit it. Old matches keep their original season's rules.
+
+## How the numbers are defined
+
+- **Attempt**: any action with `"attempt": true` (by default, Scored and Missed shot)
+- **Success rate**: successful attempts ÷ attempts
+- **Cycle time**: time between consecutive scoring attempts within the same period. The gap across the transition period is not counted as a cycle. If intake-to-score would be a more useful definition for this game, change `stats.py` and its tests.
+- **Untagged time**: stretches longer than `inactivity_threshold_s` (default 8 s) with no tags, inside Autonomous and TeleOp. **This measures gaps in tagging, not proof the robot was idle.** Real idle detection needs Stage 3 tracking.
+- Tags outside the match window, and unconfirmed auto tags, are excluded and listed in the warnings.
+
+## Project layout
+
+```
+.github/workflows/
+  build-desktop.yml builds Windows/Mac/Linux apps on GitHub, publishes Releases
+desktop/
+  launcher.py       starts the server + native window (pywebview)
+  ftc_analyzer.spec PyInstaller recipe for .exe / .app
+  installer.iss     Windows installer (Inno Setup)
+  assets/           app icon
+recorder/           Android app (Expo / React Native)
+  App.js            screens + upload queue
+  src/screens/      Home, Pair (QR scan), Details, Record (camera + motion check)
+  src/laptop.js     pairing, connection check, uploads
+  src/storage.js    saved pairing, upload queue, video files on the phone
+backend/
+  app/phone.py      phone pairing code, network guard, phone upload route
+  app/main.py       FastAPI app; serves the built frontend if it exists
+  app/api.py        all API routes (matches, video, actions, stats, exports, teams)
+  app/models.py     database tables + request/response schemas
+  app/stats.py      the statistics engine (pure functions, unit-tested)
+  app/seasons.py    loads and validates season configs
+  seasons/          one JSON file per FTC game
+  tests/            pytest: stats, API, phone pairing/upload/network rules
+  data/             YOUR database and videos (created on first run, never committed)
+frontend/
+  src/pages/        Dashboard, NewMatch, MatchWorkspace (tagging), Report, Team
+  src/components/   Timeline, Charts, shared tiles/badges
+  src/api.js        every call to the backend
+```
+
+## Privacy and data
+
+- Everything stays on your computer in `backend/data/` (it's git-ignored, so videos never end up on GitHub).
+- Teams are identified by number only. Don't put student names in notes.
+- Only analyze footage you have permission to use.
+- To use PostgreSQL later, set the `DATABASE_URL` environment variable. Before real users depend on it, add Alembic migrations (right now tables are created automatically, and changing a model means deleting `data/app.db`).
+
+## Known limitations
+
+- **iPhone HEVC `.mov` files won't play in Chrome.** Convert first:
+  `ffmpeg -i input.mov -c:v libx264 -preset veryfast -crf 23 -c:a aac output.mp4`
+- Browser seeking is accurate to about a frame, not guaranteed frame-exact.
+- One robot per Match row. Analyzing all 4 robots means 4 rows sharing a video (upload it once per row for now).
+- No user accounts: it's a single-user local app. Accounts come in Stage 5, when other teams use a hosted version.
+- No automatic detection of any kind yet.
+
+## Roadmap to automatic analysis
+
+The recorder exists so this becomes possible. In order:
+
+1. **Match timing from audio (next).** Find the field's start, end-of-auto, and end sounds in the recording, and set the match start automatically. This needs a few real recorded matches to tune.
+2. **Official scores.** Pull exact auto/TeleOp alliance scores from FIRST's FTC Events API.
+3. **Robot detection + tracking.** Label frames from recorder footage, train a detector, and track all four robots. That yields movement heatmaps, real idle time, time in zones, and defense.
+4. **Event estimates.** Cycle estimates from zone visits, and a per-robot share of alliance points, all marked `auto` with confidence.
+5. **Made vs. missed per robot from phone video:** only if testing proves it's reliable.
+
+Every automatic number gets checked against hand-tagged matches before anyone trusts it.

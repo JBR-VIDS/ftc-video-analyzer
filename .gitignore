@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# App data (your videos and database stay on your machine)
+backend/data/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# OS / editor
+.DS_Store
+.vscode/
+
+# Phone app
+recorder/node_modules/
+recorder/.expo/
+recorder/android/
+recorder/ios/
+
+# Desktop build output
+desktop/build/
+desktop/dist/

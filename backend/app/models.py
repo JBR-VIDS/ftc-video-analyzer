@@ -1,0 +1,121 @@
+"""Database tables and API schemas.
+
+Naming: in FTC an "event" is a competition, so the competition table is Competition
+and the things you tag on a video are MatchActions.
+
+A Match row here is one team's robot in one match (the robot you're analyzing).
+No student names or personal info are stored - teams are identified by number.
+"""
+from datetime import date, datetime, timezone
+from typing import Literal, Optional
+
+from pydantic import field_validator
+from sqlmodel import Field, SQLModel
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+# ---------- tables ----------
+
+class Team(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    number: int = Field(index=True, unique=True)
+    name: Optional[str] = None
+
+
+class Competition(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str = Field(index=True, unique=True)
+    start_date: Optional[date] = None
+    location: Optional[str] = None
+
+
+class Match(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    team_id: int = Field(foreign_key="team.id", index=True)
+    competition_id: Optional[int] = Field(default=None, foreign_key="competition.id", index=True)
+    season_key: str
+    match_label: str  # e.g. "Q12", "SF1-2", "Practice 3"
+    alliance: str  # "red" or "blue"
+    notes: Optional[str] = None
+    video_path: Optional[str] = None
+    video_original_name: Optional[str] = None
+    start_offset: Optional[float] = None  # video time (s) when autonomous starts
+    created_at: datetime = Field(default_factory=utcnow)
+    # Filled in when the video came from the phone recorder app.
+    capture_id: Optional[str] = Field(default=None, index=True, unique=True)  # makes retries safe
+    recorded_at: Optional[datetime] = None
+    camera_moved: Optional[bool] = None  # phone detected movement while recording
+    moved_seconds: Optional[float] = None
+
+
+class MatchAction(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    match_id: int = Field(foreign_key="match.id", index=True)
+    event_type: str
+    video_time: float  # seconds into the video file
+    source: str = "manual"  # "manual" or "auto" (computer vision, later)
+    confidence: Optional[float] = None  # only for auto-detected actions
+    confirmed: bool = True  # auto actions start unconfirmed until a human checks them
+    note: Optional[str] = None
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+# ---------- API schemas ----------
+
+class MatchCreate(SQLModel):
+    team_number: int = Field(ge=1, le=99999)
+    team_name: Optional[str] = Field(default=None, max_length=80)
+    competition_name: Optional[str] = Field(default=None, max_length=120)
+    match_label: str = Field(min_length=1, max_length=40)
+    alliance: Literal["red", "blue"]
+    season_key: Optional[str] = None
+    notes: Optional[str] = Field(default=None, max_length=2000)
+
+    @field_validator("match_label", "competition_name", "team_name")
+    @classmethod
+    def strip(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+
+class MatchUpdate(SQLModel):
+    match_label: Optional[str] = Field(default=None, min_length=1, max_length=40)
+    alliance: Optional[Literal["red", "blue"]] = None
+    notes: Optional[str] = Field(default=None, max_length=2000)
+    start_offset: Optional[float] = Field(default=None, ge=0)
+    competition_name: Optional[str] = Field(default=None, max_length=120)
+
+
+class MatchRead(SQLModel):
+    id: int
+    team_number: int
+    team_name: Optional[str]
+    competition_name: Optional[str]
+    season_key: str
+    match_label: str
+    alliance: str
+    notes: Optional[str]
+    has_video: bool
+    video_original_name: Optional[str]
+    start_offset: Optional[float]
+    action_count: int
+    created_at: datetime
+    source: str  # "phone" (recorder app) or "upload"
+    recorded_at: Optional[datetime] = None
+    camera_moved: Optional[bool] = None
+    moved_seconds: Optional[float] = None
+
+
+class ActionCreate(SQLModel):
+    event_type: str
+    video_time: float = Field(ge=0)
+    note: Optional[str] = Field(default=None, max_length=500)
+
+
+class ActionUpdate(SQLModel):
+    event_type: Optional[str] = None
+    video_time: Optional[float] = Field(default=None, ge=0)
+    note: Optional[str] = Field(default=None, max_length=500)
+    confirmed: Optional[bool] = None

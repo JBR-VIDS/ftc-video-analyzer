@@ -1,0 +1,20 @@
+{
+  "key": "biobuzz-2026",
+  "name": "2026-2027 BIOBUZZ",
+  "verified": false,
+  "note": "Period times, action types and point values are PLACEHOLDERS. Check them against the BIOBUZZ Competition Manual, then set verified to true.",
+  "periods": [
+    {"key": "auto",       "label": "Autonomous", "start": 0,  "end": 30,  "active": true},
+    {"key": "transition", "label": "Transition", "start": 30, "end": 38,  "active": false},
+    {"key": "teleop",     "label": "TeleOp",     "start": 38, "end": 158, "active": true}
+  ],
+  "inactivity_threshold_s": 8,
+  "event_types": [
+    {"key": "intake",  "label": "Intake pollen",  "shortcut": "i", "attempt": false, "success": false, "points": null, "color": "#338ced"},
+    {"key": "score",   "label": "Scored",         "shortcut": "s", "attempt": true,  "success": true,  "points": null, "color": "#e76624"},
+    {"key": "miss",    "label": "Missed shot",    "shortcut": "m", "attempt": true,  "success": false, "points": null, "color": "#00a888"},
+    {"key": "defense", "label": "Defense",        "shortcut": "d", "attempt": false, "success": false, "points": null, "color": "#d28e05"},
+    {"key": "endgame", "label": "Endgame action", "shortcut": "e", "attempt": false, "success": false, "points": null, "color": "#e24d8b"},
+    {"key": "foul",    "label": "Penalty / foul", "shortcut": "f", "attempt": false, "success": false, "points": null, "color": "#0aac23"}
+  ]
+}

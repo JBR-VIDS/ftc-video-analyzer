@@ -1,0 +1,138 @@
+# Builds the downloadable desktop app on GitHub's Windows, Mac and Linux machines.
+#
+# - "Run workflow" on the Actions tab: builds everything and keeps the files as downloadable
+#   "artifacts" on that run (for testing). It doesn't run on every push, because Mac build
+#   minutes count 10x against a private repo's free GitHub Actions allowance.
+# - Pushing a version tag (git tag v0.2.0 && git push origin v0.2.0): also creates a GitHub
+#   Release with the installers attached, which is the download page you share with people.
+name: Build desktop app
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: windows
+          - os: macos-latest
+            label: mac-apple-silicon
+          - os: ubuntu-22.04
+            label: linux
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Work out version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF#refs/tags/v}"; else V="0.2.0-dev.${GITHUB_RUN_NUMBER}"; fi
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+          echo "Building version $V"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build the web UI
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            desktop/requirements-desktop.txt
+
+      - name: Install Python packages
+        run: pip install -r desktop/requirements-desktop.txt
+
+      - name: Run backend tests (a broken build never ships)
+        working-directory: backend
+        run: python -m pytest -q
+
+      - name: Package with PyInstaller
+        working-directory: desktop
+        run: pyinstaller ftc_analyzer.spec --noconfirm
+
+      # ---------- Windows: installer + portable zip ----------
+      - name: Build Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: desktop
+        run: |
+          choco install innosetup --no-progress -y
+          $iscc = (Get-ChildItem "C:\Program Files*\Inno Setup*\ISCC.exe" | Select-Object -First 1).FullName
+          if (-not $iscc) { throw "Inno Setup compiler not found" }
+          & $iscc "/DAppVersion=$env:VERSION" installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "Installer build failed" }
+          New-Item -ItemType Directory -Force -Path ..\release | Out-Null
+          Copy-Item "Output\FTC-Video-Analyzer-Setup-$env:VERSION.exe" ..\release\
+          Compress-Archive -Path "dist\FTC Video Analyzer" -DestinationPath "..\release\FTC-Video-Analyzer-$env:VERSION-windows-portable.zip"
+
+      # ---------- macOS: zipped .app ----------
+      - name: Package macOS app
+        if: runner.os == 'macOS'
+        working-directory: desktop
+        run: |
+          # Ad-hoc signature: required for Apple Silicon to run it at all. It is NOT an Apple
+          # Developer signature, so macOS will still warn the first time (see README).
+          codesign --force --deep --sign - "dist/FTC Video Analyzer.app"
+          mkdir -p ../release
+          ditto -c -k --keepParent "dist/FTC Video Analyzer.app" "../release/FTC-Video-Analyzer-$VERSION-mac-apple-silicon.zip"
+
+      # ---------- Linux: tarball ----------
+      - name: Package Linux build
+        if: runner.os == 'Linux'
+        working-directory: desktop/dist
+        run: |
+          mkdir -p ../../release
+          tar -czf "../../release/FTC-Video-Analyzer-$VERSION-linux-x64.tar.gz" "FTC Video Analyzer"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ftc-video-analyzer-${{ matrix.label }}
+          path: release/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release/*
+          body: |
+            ## Download
+
+            | Computer | File |
+            |---|---|
+            | **Windows 10/11** | `FTC-Video-Analyzer-Setup-*.exe` (installer, no admin needed) |
+            | Windows, no install | `*-windows-portable.zip`: unzip, run `FTC Video Analyzer.exe` |
+            | **Mac (M1 or newer)** | `*-mac-apple-silicon.zip`: unzip, drag to Applications |
+            | Linux | `*-linux-x64.tar.gz` |
+
+            The app isn't code-signed yet, so the first launch shows a warning:
+            - **Windows:** "Windows protected your PC" → **More info** → **Run anyway**
+            - **Mac:** right-click the app → **Open** → **Open**. (Newer macOS: try to open it once, then System Settings → Privacy & Security → **Open Anyway**.)
