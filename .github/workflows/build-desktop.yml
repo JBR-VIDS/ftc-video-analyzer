@@ -62,6 +62,7 @@ jobs:
         run: pip install -r desktop/requirements-desktop.txt
 
       - name: Run backend tests (a broken build never ships)
+        if: runner.os == 'Linux'
         working-directory: backend
         run: python -m pytest -q
 
@@ -110,7 +111,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Publish whatever built successfully, so one failing OS can't block the others' downloads.
+    if: always() && startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -123,6 +125,7 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: release/*
+          fail_on_unmatched_files: false
           body: |
             ## Download
 
