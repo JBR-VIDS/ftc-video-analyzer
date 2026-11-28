@@ -24,9 +24,9 @@ pyinstaller ftc_analyzer.spec --noconfirm || goto :fail
 echo === 4/4  Making the installer ===
 set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
 if exist "%ISCC%" (
-  "%ISCC%" /DAppVersion=0.2.0 installer.iss || goto :fail
+  "%ISCC%" /DAppVersion=0.3.0 installer.iss || goto :fail
   echo.
-  echo Done. Installer: desktop\Output\FTC-Video-Analyzer-Setup-0.2.0.exe
+  echo Done. Installer: desktop\Output\FTC-Video-Analyzer-Setup-0.3.0.exe
 ) else (
   echo Inno Setup not found, so no installer was made.
   echo The app itself is ready: desktop\dist\FTC Video Analyzer\FTC Video Analyzer.exe

@@ -8,7 +8,10 @@ Three parts that work together:
 | **Android recorder** | `recorder/` | Films matches with filming rules enforced, uploads them to the laptop over Wi-Fi |
 | Backend + web UI | `backend/`, `frontend/` | The engine the desktop app runs; also usable on their own for development |
 
-**What is and isn't automatic yet:** recording, upload, storage, and all the stats math are automatic. Deciding *what happened* in the video (scored, missed, idle) is still tagged by a person. Automatic analysis is the computer vision stage, and it needs footage from the recorder to train on. See "Roadmap to automatic analysis" at the bottom.
+**What's automatic:**
+- **Livestream recordings (YouTube, Twitch, screen recordings):** *Read livestream scoreboard* reads the on-screen score and timestamps every alliance score. No training needed; tested on a real BIOBUZZ stream. It knows the *alliance* scored, not which robot, so a person confirms the ones their robot made.
+- **Phone or any fixed-camera footage:** *Auto-detect scores* runs a trained AI model on the goal and suggests score tags with a confidence level. **No real model exists yet.** It must be trained on your own tagged matches (see "AI score detection" below). The pipeline was proven on synthetic test videos.
+- Everything the app detects waits as an unconfirmed tag and never counts in stats until a person confirms it.
 
 This is **Stage 2: the manual MVP**. There is no computer vision yet, so every tag is placed by a person and marked `manual`. The database already has `source`, `confidence`, and `confirmed` fields, so auto-detected tags can be added in Stage 3 and kept separate from human-confirmed ones.
 
@@ -154,6 +157,38 @@ This builds in Expo's cloud (needs a free Expo account) and gives you a link to 
 
 **What the recorder doesn't do yet:** start and stop automatically from the field sounds. That detection will run on the laptop from the recorded audio, which is why the recorder captures sound.
 
+## AI score detection
+
+Two ways the app finds scores for you. Both create **unconfirmed** tags (`AI ?` / `board ?`) that you confirm with **Enter** (or *Confirm all*) or delete with **Backspace**. Unconfirmed tags never count in stats.
+
+### 1. Read the livestream scoreboard (works now, no training)
+
+For recordings of the official stream with the standard score overlay:
+1. Upload the recording as a match. Set the team and alliance you're analyzing.
+2. Click **Read livestream scoreboard**. It reads both scores and the clock twice a second (about a minute per match).
+3. Each time your alliance's score goes up, a tag appears with a note like "Blue alliance 28 → 35 (+7) at 0:36". Confirm the ones your robot scored.
+
+Needs free **Tesseract OCR**: on Windows install it from github.com/UB-Mannheim/tesseract/wiki, on Mac run `brew install tesseract`. If the overlay can't be read reliably (other overlay layouts, cropped video), the app says so instead of guessing.
+
+### 2. Train your own goal-watching model (for phone footage)
+
+The model watches only the goal: you mark it once per video by clicking **Mark goal** and dragging a box. Then it looks at 0.8-second clips and outputs how likely it is that a ball just went in.
+
+1. **Collect:** film and fully tag matches (every score **and** miss), mark the goal, and tick **"Every scoring attempt tagged"**. The **AI detection** page tracks progress toward about 20 matches and 300 scores.
+2. **Train** on any computer with Python (a GPU or free Google Colab is faster):
+   ```bash
+   pip install -r ml/requirements-ml.txt
+   python ml/export_dataset.py --data-dir "<your app data folder>"
+   python ml/train.py
+   ```
+   Training holds back about a quarter of the matches entirely and reports results on them: **precision** (how many detections were real) and **recall** (how many real scores it found). That's the only number to trust.
+3. **Install** `ml/models/score_detector.onnx` on the AI detection page, then click **Auto-detect scores** on any match.
+4. Confirmed AI tags become training data for the next, better model.
+
+**Proof the pipeline works:** `python ml/make_synthetic.py --data-dir /tmp/synth` generates labelled fake matches (goal, robots blocking it, missed shots off the rim, balls rolling past, camera noise, human tagging delay). Trained on 12 of them, the model found 58 of 58 scores in the 4 held-out matches with 1 false alarm. **That says nothing about real footage.** Real BIOBUZZ video is harder, and the app labels a synthetic-trained model with a warning everywhere it appears.
+
+**Known limits:** it knows a ball went *into the goal*, not which robot shot it. Footage where the camera moves or zooms won't work. Expect the first real model to be noticeably worse than the synthetic numbers.
+
 ## How to tag a match
 
 1. **New match**: fill in the form and pick the video.
@@ -195,6 +230,10 @@ Restart the backend after editing. For a new season, copy the file, give it a ne
 ```
 .github/workflows/
   build-desktop.yml builds Windows/Mac/Linux apps on GitHub, publishes Releases
+ml/                 AI training (needs PyTorch; the app itself doesn't)
+  export_dataset.py tagged matches -> training data
+  train.py          trains, tests on held-out matches, exports .onnx
+  make_synthetic.py fake labelled matches for testing the pipeline
 desktop/
   launcher.py       starts the server + native window (pywebview)
   ftc_analyzer.spec PyInstaller recipe for .exe / .app
@@ -207,6 +246,9 @@ recorder/           Android app (Expo / React Native)
   src/storage.js    saved pairing, upload queue, video files on the phone
 backend/
   app/phone.py      phone pairing code, network guard, phone upload route
+  app/vision.py     video -> model input, model output -> events (shared with ml/)
+  app/detect.py     runs the installed model, review queue (confirm/reject)
+  app/scoreboard.py reads the livestream score overlay
   app/main.py       FastAPI app; serves the built frontend if it exists
   app/api.py        all API routes (matches, video, actions, stats, exports, teams)
   app/models.py     database tables + request/response schemas
@@ -243,8 +285,9 @@ The recorder exists so this becomes possible. In order:
 
 1. **Match timing from audio (next).** Find the field's start, end-of-auto, and end sounds in the recording, and set the match start automatically. This needs a few real recorded matches to tune.
 2. **Official scores.** Pull exact auto/TeleOp alliance scores from FIRST's FTC Events API.
-3. **Robot detection + tracking.** Label frames from recorder footage, train a detector, and track all four robots. That yields movement heatmaps, real idle time, time in zones, and defense.
-4. **Event estimates.** Cycle estimates from zone visits, and a per-robot share of alliance points, all marked `auto` with confidence.
-5. **Made vs. missed per robot from phone video:** only if testing proves it's reliable.
+3. ~~Score detection~~ **Built:** scoreboard reading (livestreams) + trainable goal model (needs real data).
+4. **Robot detection + tracking.** Label frames from recorder footage, train a detector, and track all four robots. That yields movement heatmaps, real idle time, time in zones, and defense.
+5. **Event estimates.** Cycle estimates from zone visits, and a per-robot share of alliance points, all marked `auto` with confidence.
+6. **Made vs. missed per robot from phone video:** only if testing proves it's reliable.
 
 Every automatic number gets checked against hand-tagged matches before anyone trusts it.

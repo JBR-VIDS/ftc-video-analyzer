@@ -49,6 +49,10 @@ class Match(SQLModel, table=True):
     recorded_at: Optional[datetime] = None
     camera_moved: Optional[bool] = None  # phone detected movement while recording
     moved_seconds: Optional[float] = None
+    # AI: where the goal(s) are in the frame (JSON list of {x, y, w, h} as 0..1 fractions),
+    # and whether every scoring attempt in this match has been tagged (needed to train on it).
+    goal_rois: Optional[str] = None
+    training_ready: bool = False
 
 
 class MatchAction(SQLModel, table=True):
@@ -56,7 +60,7 @@ class MatchAction(SQLModel, table=True):
     match_id: int = Field(foreign_key="match.id", index=True)
     event_type: str
     video_time: float  # seconds into the video file
-    source: str = "manual"  # "manual" or "auto" (computer vision, later)
+    source: str = "manual"  # "manual" (a person), "auto" (AI model) or "scoreboard" (livestream overlay)
     confidence: Optional[float] = None  # only for auto-detected actions
     confirmed: bool = True  # auto actions start unconfirmed until a human checks them
     note: Optional[str] = None
@@ -80,12 +84,35 @@ class MatchCreate(SQLModel):
         return v.strip() if isinstance(v, str) else v
 
 
+class GoalRoi(SQLModel):
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+    w: float = Field(gt=0.01, le=1)
+    h: float = Field(gt=0.01, le=1)
+
+    @field_validator("w")
+    @classmethod
+    def fits_x(cls, v, info):
+        if info.data.get("x", 0) + v > 1.0001:
+            raise ValueError("goal box runs off the right edge")
+        return v
+
+    @field_validator("h")
+    @classmethod
+    def fits_y(cls, v, info):
+        if info.data.get("y", 0) + v > 1.0001:
+            raise ValueError("goal box runs off the bottom edge")
+        return v
+
+
 class MatchUpdate(SQLModel):
     match_label: Optional[str] = Field(default=None, min_length=1, max_length=40)
     alliance: Optional[Literal["red", "blue"]] = None
     notes: Optional[str] = Field(default=None, max_length=2000)
     start_offset: Optional[float] = Field(default=None, ge=0)
     competition_name: Optional[str] = Field(default=None, max_length=120)
+    goal_rois: Optional[list[GoalRoi]] = Field(default=None, max_length=4)
+    training_ready: Optional[bool] = None
 
 
 class MatchRead(SQLModel):
@@ -106,6 +133,9 @@ class MatchRead(SQLModel):
     recorded_at: Optional[datetime] = None
     camera_moved: Optional[bool] = None
     moved_seconds: Optional[float] = None
+    goal_rois: list[dict] = []
+    training_ready: bool = False
+    auto_pending: int = 0  # auto-detected tags waiting for a person to confirm
 
 
 class ActionCreate(SQLModel):

@@ -6,7 +6,7 @@
 ; Output: desktop\Output\FTC-Video-Analyzer-Setup-<version>.exe
 
 #ifndef AppVersion
-  #define AppVersion "0.2.0"
+  #define AppVersion "0.3.0"
 #endif
 #define AppName "FTC Video Analyzer"
 #define AppExe "FTC Video Analyzer.exe"

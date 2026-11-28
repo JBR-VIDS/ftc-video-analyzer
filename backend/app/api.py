@@ -1,5 +1,6 @@
 import csv
 import io
+import json
 import shutil
 import uuid
 from pathlib import Path
@@ -72,6 +73,9 @@ def _read(session: Session, match: Match) -> MatchRead:
     comp = session.get(Competition, match.competition_id) if match.competition_id else None
     count = session.exec(select(func.count()).select_from(MatchAction)
                          .where(MatchAction.match_id == match.id)).one()
+    pending = session.exec(select(func.count()).select_from(MatchAction)
+                           .where(MatchAction.match_id == match.id, MatchAction.source.in_(("auto", "scoreboard")),
+                                  MatchAction.confirmed == False)).one()  # noqa: E712
     return MatchRead(
         id=match.id, team_number=team.number, team_name=team.name,
         competition_name=comp.name if comp else None, season_key=match.season_key,
@@ -81,6 +85,8 @@ def _read(session: Session, match: Match) -> MatchRead:
         action_count=count, created_at=match.created_at,
         source="phone" if match.capture_id else "upload", recorded_at=match.recorded_at,
         camera_moved=match.camera_moved, moved_seconds=match.moved_seconds,
+        goal_rois=json.loads(match.goal_rois) if match.goal_rois else [],
+        training_ready=match.training_ready, auto_pending=pending,
     )
 
 
@@ -142,6 +148,9 @@ def update_match(match_id: int, data: MatchUpdate, session: Session = Depends(ge
     if "competition_name" in changes:
         comp = _get_or_create_competition(session, (changes.pop("competition_name") or "").strip())
         match.competition_id = comp.id if comp else None
+    if "goal_rois" in changes:
+        rois = changes.pop("goal_rois")
+        match.goal_rois = json.dumps([{k: round(r[k], 4) for k in "xywh"} for r in rois]) if rois else None
     for key, value in changes.items():
         setattr(match, key, value)
     session.add(match)

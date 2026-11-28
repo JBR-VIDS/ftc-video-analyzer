@@ -2,6 +2,10 @@ fastapi==0.165.0
 uvicorn[standard]==0.54.0
 sqlmodel==0.0.50
 python-multipart==0.0.32
+# AI detection (running a trained model; training itself uses ml/requirements-ml.txt)
+numpy==2.5.3
+opencv-python-headless==5.0.0.93
+onnxruntime==1.29.0
 # testing
 pytest==9.1.1
 httpx==0.29.0

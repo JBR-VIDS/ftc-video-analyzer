@@ -17,7 +17,10 @@ export function AllianceBadge({ alliance }) {
 
 export function SourceBadge({ source, confirmed }) {
   if (source === 'auto') {
-    return <span className="badge auto" title="Detected by computer vision">{confirmed ? 'auto ✓' : 'auto ?'}</span>
+    return <span className="badge auto" title="Detected by the AI model">{confirmed ? 'AI ✓' : 'AI ?'}</span>
+  }
+  if (source === 'scoreboard') {
+    return <span className="badge auto" title="Read from the livestream scoreboard">{confirmed ? 'board ✓' : 'board ?'}</span>
   }
   return <span className="badge manual" title="Tagged by a person">manual</span>
 }

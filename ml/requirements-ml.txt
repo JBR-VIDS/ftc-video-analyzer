@@ -1,0 +1,6 @@
+# For TRAINING the score detector (the app itself only needs backend/requirements.txt).
+# CPU-only PyTorch is enough for the small model; a GPU (or free Google Colab) is faster.
+#   pip install -r ml/requirements-ml.txt
+-r ../backend/requirements.txt
+torch>=2.4
+onnx>=1.16

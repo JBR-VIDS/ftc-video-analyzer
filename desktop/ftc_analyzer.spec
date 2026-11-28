@@ -27,7 +27,8 @@ a = Analysis(
         (str(DIST), "frontend_dist"),
     ],
     hiddenimports=hidden,
-    excludes=["tkinter", "pytest"],
+    # Training-only and unused heavy packages: never ship them in the app.
+    excludes=["tkinter", "pytest", "torch", "torchvision", "onnx", "scipy", "pandas", "matplotlib", "IPython"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)
@@ -50,7 +51,7 @@ if sys.platform == "darwin":
         name="FTC Video Analyzer.app",
         bundle_identifier="org.ftcvideoanalyzer.desktop",
         icon=str(ICON),
-        version="0.2.0",
+        version="0.3.0",
         info_plist={"NSHighResolutionCapable": True, "LSMinimumSystemVersion": "11.0",
-                    "CFBundleShortVersionString": "0.2.0"},
+                    "CFBundleShortVersionString": "0.3.0"},
     )

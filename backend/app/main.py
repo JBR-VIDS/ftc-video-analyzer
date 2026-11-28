@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import phone
+from . import detect, phone, scoreboard
 from .api import router
 from .db import init_db
 from .seasons import load_seasons
@@ -24,7 +24,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="FTC Video Analyzer", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="FTC Video Analyzer", version="0.3.0", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -42,6 +42,8 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http
                    allow_methods=["*"], allow_headers=["*"])
 app.include_router(router)
 app.include_router(phone.router)
+app.include_router(detect.router)
+app.include_router(scoreboard.router)
 
 
 @app.get("/api/health")

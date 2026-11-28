@@ -24,3 +24,7 @@ recorder/ios/
 # Desktop build output
 desktop/build/
 desktop/dist/
+
+# AI training output (can be large; models are installed through the app)
+ml/datasets/
+ml/models/

@@ -17,7 +17,7 @@ import webbrowser
 from pathlib import Path
 
 APP_NAME = "FTC Video Analyzer"
-APP_VERSION = "0.2.0"
+APP_VERSION = "0.3.0"
 FROZEN = getattr(sys, "frozen", False)
 
 # A windowed app on Windows has no console, so sys.stdout/stderr are None and anything

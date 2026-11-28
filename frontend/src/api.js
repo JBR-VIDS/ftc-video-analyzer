@@ -37,6 +37,13 @@ export const api = {
   teams: () => request('GET', '/api/teams'),
   teamSummary: (number) => request('GET', `/api/teams/${number}/summary`),
 
+  aiStatus: () => request('GET', '/api/ai/status'),
+  removeModel: () => request('DELETE', '/api/ai/model'),
+  detect: (matchId) => request('POST', `/api/matches/${matchId}/detect`),
+  readScoreboard: (matchId) => request('POST', `/api/matches/${matchId}/read-scoreboard`),
+  confirmAllAuto: (matchId) => request('POST', `/api/matches/${matchId}/auto/confirm-all`),
+  rejectPendingAuto: (matchId) => request('DELETE', `/api/matches/${matchId}/auto/pending`),
+
   pairing: () => request('GET', '/api/phone/pairing'),
   resetPairing: () => request('POST', '/api/phone/pairing/reset'),
 
@@ -65,4 +72,13 @@ export function uploadVideo(matchId, file, onProgress) {
     form.append('file', file)
     xhr.send(form)
   })
+}
+
+export async function uploadModel(file) {
+  const form = new FormData()
+  form.append('file', file)
+  const res = await fetch('/api/ai/model', { method: 'POST', body: form })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.detail || `Upload failed (${res.status})`)
+  return data
 }

@@ -5,6 +5,7 @@ import {
   AllianceBadge, CaptureWarning, ErrorBox, Loading, SourceBadge, StatTiles, Warnings,
 } from '../components/common.jsx'
 import Timeline from '../components/Timeline.jsx'
+import GoalOverlay from '../components/GoalOverlay.jsx'
 import { eventTypeMap, fmtTime, periodAt, periodLabel } from '../util.js'
 
 const FRAME = 1 / 30
@@ -28,12 +29,17 @@ export default function MatchWorkspace() {
   const [videoError, setVideoError] = useState(null)
   const [upload, setUpload] = useState({ progress: null, error: location.state?.uploadError ?? null })
   const [flash, setFlash] = useState(null)
+  const [drawingGoal, setDrawingGoal] = useState(false)
+  const [ai, setAi] = useState(null)
+  const [aiBusy, setAiBusy] = useState(false)
+  const [aiMsg, setAiMsg] = useState(null)
 
   // ---------- data loading ----------
   const refresh = useCallback(async () => {
-    const [a, s] = await Promise.all([api.actions(id), api.stats(id)])
+    const [a, s, m] = await Promise.all([api.actions(id), api.stats(id), api.match(id)])
     setActions(a)
     setStats(s)
+    setMatch(m)
   }, [id])
 
   useEffect(() => {
@@ -44,6 +50,7 @@ export default function MatchWorkspace() {
         if (cancelled) return
         setMatch(m)
         setSeason(s)
+        api.aiStatus().then(setAi).catch(() => {})
         await refresh()
       })
       .catch((e) => !cancelled && setError(e))
@@ -138,6 +145,55 @@ export default function MatchWorkspace() {
     }
   }
 
+  // ---------- goal boxes & AI ----------
+  const saveMatch = withErrors(async (data) => {
+    setMatch(await api.updateMatch(id, data))
+    api.aiStatus().then(setAi).catch(() => {})
+  })
+
+  function addGoal(box) {
+    setDrawingGoal(false)
+    saveMatch({ goal_rois: [...match.goal_rois, box].slice(-4) })
+    showFlash('Goal marked')
+  }
+
+  async function runDetect() {
+    setAiBusy(true)
+    setAiMsg(null)
+    try {
+      const r = await api.detect(id)
+      setAiMsg(`Found ${r.found} possible score${r.found === 1 ? '' : 's'} in ${r.seconds}s; ${r.created} new to review.`)
+      await refresh()
+    } catch (e) {
+      setAiMsg(e.message)
+    } finally {
+      setAiBusy(false)
+    }
+  }
+
+  async function runScoreboard() {
+    setAiBusy(true)
+    setAiMsg('Reading the scoreboard… (about a minute for a full match)')
+    try {
+      const r = await api.readScoreboard(id)
+      const mine = r[r.alliance]
+      setAiMsg(`${r.alliance === 'red' ? 'Red' : 'Blue'} alliance scored ${mine.changes.filter((c) => c.delta > 0).length} times. `
+        + `${r.created} added to review: confirm only the ones this robot scored.`)
+      await refresh()
+    } catch (e) {
+      setAiMsg(e.message)
+    } finally {
+      setAiBusy(false)
+    }
+  }
+
+  const confirmAction = (actionId) => updateAction(actionId, { confirmed: true })
+  const bulkAuto = withErrors(async (confirm) => {
+    if (confirm) await api.confirmAllAuto(id)
+    else await api.rejectPendingAuto(id)
+    await refresh()
+  })
+
   async function deleteMatch() {
     if (!window.confirm('Delete this match, its video, and all its tags? This cannot be undone.')) return
     try {
@@ -149,7 +205,7 @@ export default function MatchWorkspace() {
   // ---------- keyboard shortcuts ----------
   // Keep the latest handlers in a ref so the listener never uses stale state.
   const keyState = useRef({})
-  keyState.current = { season, actions, selectedId, addAction, deleteAction, togglePlay, step, setStart }
+  keyState.current = { season, actions, selectedId, addAction, deleteAction, togglePlay, step, setStart, confirmAction }
 
   useEffect(() => {
     function onKey(e) {
@@ -167,6 +223,11 @@ export default function MatchWorkspace() {
         if (key === ',') return s.step(-FRAME, true), true
         if (key === '.') return s.step(FRAME, true), true
         if (key === 'o') return s.setStart(videoRef.current?.currentTime ?? 0), true
+        if (e.key === 'Enter') {
+          const sel = s.actions.find((a) => a.id === s.selectedId)
+          if (sel && !sel.confirmed) s.confirmAction(sel.id)
+          return !!sel
+        }
         if (e.key === 'Backspace' || e.key === 'Delete') {
           const target = s.selectedId ?? [...s.actions].sort((a, b) => b.id - a.id)[0]?.id
           if (target) s.deleteAction(target)
@@ -233,6 +294,7 @@ export default function MatchWorkspace() {
                 onError={() => setVideoError(true)}
                 onClick={togglePlay}
               />
+              <GoalOverlay videoRef={videoRef} rois={match.goal_rois} drawing={drawingGoal} onAdd={addGoal} />
             </div>
           ) : (
             <div className="panel upload-box">
@@ -289,6 +351,23 @@ export default function MatchWorkspace() {
                   <button className="btn btn-ghost btn-sm" onClick={() => setStart(null)}>Clear start</button>
                 )}
               </div>
+              <div className="transport" style={{ marginTop: 8 }}>
+                <span className="small muted">Goal for AI detection:</span>
+                <button className={`btn btn-sm${drawingGoal ? ' btn-primary' : ''}`}
+                  onClick={() => { videoRef.current?.pause(); setDrawingGoal(!drawingGoal) }}>
+                  {drawingGoal ? 'Cancel' : match.goal_rois.length ? 'Add another goal' : 'Mark goal'}
+                </button>
+                {match.goal_rois.length > 0 && !drawingGoal && (
+                  <button className="btn btn-ghost btn-sm" onClick={() => saveMatch({ goal_rois: [] })}>Clear goals</button>
+                )}
+                <div className="spacer" />
+                <label className="row small" style={{ gap: 6, cursor: 'pointer' }}
+                  title="Only tick this when EVERY score and miss in the match is tagged. Untagged moments teach the AI 'no score here'.">
+                  <input type="checkbox" checked={match.training_ready}
+                    onChange={(e) => saveMatch({ training_ready: e.target.checked })} />
+                  Every scoring attempt tagged: use to train the AI
+                </label>
+              </div>
 
               <Timeline season={season} actions={actions} offset={offset} duration={duration}
                 currentTime={videoTime} selectedId={selectedId}
@@ -325,6 +404,48 @@ export default function MatchWorkspace() {
 
           <div className="panel">
             <div className="panel-head">
+              <h2>AI detection</h2>
+              <Link to="/ai" className="btn btn-sm btn-ghost">Model</Link>
+            </div>
+            {!ai ? <div className="small muted">Checking…</div> : !ai.installed ? (
+              <div className="small muted">
+                No model installed yet. It gets trained from matches you tag. <Link to="/ai">How it works</Link>
+              </div>
+            ) : (
+              <div className="grid" style={{ gap: 10 }}>
+                {ai.meta.synthetic && (
+                  <div className="alert"><span className="alert-icon">!</span>
+                    <div>This model was trained on synthetic test videos. It won't work on real matches.</div></div>
+                )}
+                <div className="small muted">
+                  Tested on {ai.meta.test_matches} unseen matches: found {Math.round(ai.meta.test.recall * 100)}% of scores,
+                  {' '}{Math.round(ai.meta.test.precision * 100)}% of its detections were real.
+                </div>
+                <button className="btn btn-primary" onClick={runDetect}
+                  disabled={aiBusy || !match.has_video || match.goal_rois.length === 0}>
+                  {aiBusy ? 'Detecting…' : 'Auto-detect scores'}
+                </button>
+                {match.goal_rois.length === 0 && <div className="small muted">Mark the goal on the video first.</div>}
+              </div>
+            )}
+            <button className="btn" style={{ marginTop: 10, width: '100%', justifyContent: 'center' }}
+              onClick={runScoreboard} disabled={aiBusy || !match.has_video}
+              title="For recordings of the official livestream: reads the on-screen score to find every alliance score">
+              Read livestream scoreboard
+            </button>
+            {aiMsg && <div className="small" style={{ marginTop: 8 }}>{aiMsg}</div>}
+            {match.auto_pending > 0 && (
+              <div className="row" style={{ marginTop: 10 }}>
+                <span className="small" style={{ color: 'var(--warning)' }}>{match.auto_pending} to review</span>
+                <div className="spacer" />
+                <button className="btn btn-sm" onClick={() => bulkAuto(true)}>Confirm all</button>
+                <button className="btn btn-sm btn-ghost" onClick={() => bulkAuto(false)}>Reject all</button>
+              </div>
+            )}
+          </div>
+
+          <div className="panel">
+            <div className="panel-head">
               <h2>Tags <span className="muted num">({actions.length})</span></h2>
               <a className="btn btn-sm btn-ghost" href={api.csvUrl(id)}>CSV</a>
             </div>
@@ -357,7 +478,15 @@ export default function MatchWorkspace() {
                             Move to playhead
                           </button>
                         )}
-                        {offset != null && <div className="period">{periodLabel(periodAt(t, season), season)}</div>}
+                        {selected && !a.confirmed && (
+                          <button className="btn btn-sm" style={{ marginLeft: 4 }} title="Confirm (Enter)"
+                            onClick={(e) => { e.stopPropagation(); confirmAction(a.id) }}>✓ Confirm</button>
+                        )}
+                        <div className="period">
+                          {offset != null ? periodLabel(periodAt(t, season), season) : ''}
+                          {a.confidence != null && ` · ${Math.round(a.confidence * 100)}% sure`}
+                        </div>
+                        {a.note && <div className="period">{a.note}</div>}
                       </span>
                       <SourceBadge source={a.source} confirmed={a.confirmed} />
                       <span className="row" style={{ gap: 2 }}>

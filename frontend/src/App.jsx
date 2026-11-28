@@ -7,6 +7,7 @@ import MatchWorkspace from './pages/MatchWorkspace.jsx'
 import Report from './pages/Report.jsx'
 import Team from './pages/Team.jsx'
 import Phone from './pages/Phone.jsx'
+import AI from './pages/AI.jsx'
 
 function Sidebar() {
   const [teams, setTeams] = useState([])
@@ -22,6 +23,7 @@ function Sidebar() {
       <NavLink to="/" end className="nav-link">Dashboard</NavLink>
       <NavLink to="/matches/new" className="nav-link">New match</NavLink>
       <NavLink to="/phone" className="nav-link">Phone recorder</NavLink>
+      <NavLink to="/ai" className="nav-link">AI detection</NavLink>
       {teams.length > 0 && <div className="nav-section">Teams</div>}
       {teams.map((t) => (
         <NavLink key={t.number} to={`/teams/${t.number}`} className="nav-link">
@@ -48,6 +50,7 @@ export default function App() {
           <Route path="/matches/:id/report" element={<Report />} />
           <Route path="/teams/:number" element={<Team />} />
           <Route path="/phone" element={<Phone />} />
+          <Route path="/ai" element={<AI />} />
           <Route path="*" element={<div className="empty"><h2>Page not found</h2></div>} />
         </Routes>
       </main>

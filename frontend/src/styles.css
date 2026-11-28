@@ -102,7 +102,7 @@ input, select, textarea {
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 select.compact { padding: 3px 6px; font-size: 12px; }
 
-.badge { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 999px;
+.badge { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 999px; white-space: nowrap;
   font-size: 11px; font-weight: 600; border: 1px solid var(--border-strong); color: var(--text-secondary); }
 .badge.red { color: var(--red-alliance); border-color: #5a2a2b; background: #2a1718; }
 .badge.blue { color: var(--blue-alliance); border-color: #20406a; background: #121e2e; }
@@ -223,3 +223,21 @@ table.data tbody tr.clickable:hover td { background: var(--surface-2); }
   .sidebar { display: none; }
   .main { padding: 16px; }
 }
+
+/* ---------- goal boxes over the video ---------- */
+.video-wrap { position: relative; }
+.goal-layer { position: absolute; inset: 0; pointer-events: none; }
+.goal-layer.drawing { pointer-events: auto; cursor: crosshair; background: rgba(0, 0, 0, 0.25); }
+.goal-box { position: absolute; border: 2px dashed #fbb315; border-radius: 3px; pointer-events: none; }
+.goal-box span { position: absolute; top: -20px; left: -2px; font-size: 11px; font-weight: 700; color: #111;
+  background: #fbb315; padding: 1px 6px; border-radius: 3px; white-space: nowrap; }
+.goal-box.draft { border-style: solid; background: rgba(251, 179, 21, 0.15); }
+.goal-hint { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: rgba(0, 0, 0, 0.75);
+  color: #fff; padding: 5px 12px; border-radius: 6px; font-size: 13px; pointer-events: none; }
+
+/* ---------- AI page ---------- */
+.meter { height: 8px; background: var(--surface-3); border-radius: 4px; overflow: hidden; margin: 6px 0 2px; }
+.meter > div { height: 100%; background: var(--accent); }
+pre.cmd { background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px;
+  font-family: var(--mono); font-size: 12px; overflow-x: auto; margin: 6px 0 0; white-space: pre; }
+ol.steps-list { margin: 0; padding-left: 18px; display: grid; gap: 14px; }
