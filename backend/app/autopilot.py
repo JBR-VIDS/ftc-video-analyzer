@@ -27,6 +27,8 @@ from sqlmodel import Session, select
 from datetime import timezone
 
 from . import clock, media, motion, official, timing
+from .metrics import info_metrics, official_metrics, video_metrics
+from .stats import TaggedAction, compute_match_stats
 from .db import engine, get_session
 from .models import Competition, Match, MatchAction, Team
 from .seasons import get_season
@@ -138,6 +140,72 @@ def _get_or_create_competition(session: Session, name: str) -> Competition:
     return comp
 
 
+AUTO_LABELS = {"", "auto", "?", "new"}
+
+
+def _official_stage(session: Session, match: Match, season, duration: float, result: dict):
+    """Find the official match, then fix up what it tells us: label, alliance, event, when it was played.
+    Used by the full pipeline and by `refresh_official` (re-try later when the laptop is online)."""
+    warnings = result["warnings"]
+    rec_start, rec_how = (match.recorded_at.replace(tzinfo=timezone.utc) if match.recorded_at and match.recorded_at.tzinfo is None
+                          else match.recorded_at), "phone app"
+    if rec_start is None:
+        rec_start, rec_how = media.recording_start(match.video_path, match.video_original_name, duration)
+    team = session.get(Team, match.team_id)
+    off = official.lookup(team.number, match.match_label, season.ftcscout_season, rec_start, duration,
+                          comp_name(session, match))
+    if rec_start:
+        off["recording_start"] = {"utc": rec_start.isoformat(), "from": rec_how}
+    result["official"] = off
+    warnings[:] = [w for w in warnings if not w.startswith(("You entered", "No match started", "Couldn't find match"))]  # in place
+    warnings.extend(off.get("warnings", []))
+    if off["status"] == "found":
+        if not match.competition_id:  # name the event for the user
+            match.competition_id = _get_or_create_competition(session, off["event"]["name"]).id
+        if match.match_label.strip().lower() in AUTO_LABELS:
+            match.match_label = off["match"]["description"].replace("-", "")
+        match.event_code, match.official_desc = off["event"]["code"], off["match"]["description"]
+        started = official._t(off["match"].get("actual_start"))
+        match.played_at = started  # timezone-aware (UTC): SQLModel insists
+        if off["alliance"] != match.alliance:
+            if match.import_key is None:  # only worth mentioning if a person entered it
+                warnings.append(f"You entered {match.alliance} alliance, but the official result has this team on "
+                                          f"{off['alliance']}: corrected.")
+            match.alliance = off["alliance"]
+        session.add(match)
+        session.commit()
+    return rec_start
+
+
+def refresh_official(match_id: int) -> None:
+    """Only the official lookup (seconds, not minutes). Run when the laptop comes back online."""
+    with Session(engine) as session:
+        match = session.get(Match, match_id)
+        season = get_season(match.season_key) if match else None
+        if not match or not season or not match.analysis_json:
+            return
+        result = json.loads(match.analysis_json)
+        _official_stage(session, match, season, (result.get("video") or {}).get("duration") or 0, result)
+        _finish_metrics(session, match, season, result)
+        match.analysis_json = json.dumps(result)
+        session.add(match)
+        session.commit()
+
+
+def _finish_metrics(session: Session, match: Match, season, result: dict) -> None:
+    """Flatten everything known about this match into one metrics record (see metrics.py)."""
+    tags = [TaggedAction(a.event_type, a.video_time, a.confirmed, a.source)
+            for a in session.exec(select(MatchAction).where(MatchAction.match_id == match.id))]
+    tag_stats = compute_match_stats(tags, season, match.start_offset) if tags else None
+    flat = {**info_metrics(result), **video_metrics(result, season, tag_stats)}
+    off = result.get("official") or {}
+    if off.get("status") == "found" and off.get("scores"):
+        row = {"alliance": off["alliance"], "match": {"scores": off["scores"]}}
+        flat.update(official_metrics(row))
+    match.metrics_json = json.dumps(flat)
+    result["metrics"] = flat
+
+
 def comp_name(session: Session, match: Match) -> Optional[str]:
     comp = session.get(Competition, match.competition_id) if match.competition_id else None
     return comp.name if comp else None
@@ -173,27 +241,8 @@ def _analyze(session: Session, match: Match, result: dict, progress: _Progress) 
 
     # 2. which official match is this? (also gives a third estimate of the start time)
     progress.stage("looking up the official result")
-    rec_start, rec_how = (match.recorded_at.replace(tzinfo=timezone.utc) if match.recorded_at and match.recorded_at.tzinfo is None
-                          else match.recorded_at), "phone app"
-    if rec_start is None:
-        rec_start, rec_how = media.recording_start(match.video_path, match.video_original_name, info["duration"])
-    team = session.get(Team, match.team_id)
-    off = official.lookup(team.number, match.match_label, season.ftcscout_season, rec_start, info["duration"],
-                          comp_name(session, match))
-    if rec_start:
-        off["recording_start"] = {"utc": rec_start.isoformat(), "from": rec_how}
-    result["official"] = off
-    warnings.extend(off.get("warnings", []))
-    if off["status"] == "found" and not match.competition_id:  # name the event for the user
-        comp = _get_or_create_competition(session, off["event"]["name"])
-        match.competition_id = comp.id
-        session.add(match)
-        session.commit()
-    if off["status"] == "found" and off["alliance"] != match.alliance:
-        warnings.append(f"You entered {match.alliance} alliance, but the official result has this team on {off['alliance']}: corrected.")
-        match.alliance = off["alliance"]
-        session.add(match)
-        session.commit()
+    rec_start = _official_stage(session, match, season, info["duration"], result)
+    off = result["official"]
 
     # 3. timing. Several independent clues, best first; a person's setting always wins.
     progress.stage("finding match start (reading the on-screen clock)")
@@ -262,6 +311,9 @@ def _analyze(session: Session, match: Match, result: dict, progress: _Progress) 
     progress.stage("detecting scores")
     result["scores"] = _detect_scores(session, match, season, start, info, warnings)
     _reconcile(result, warnings)
+    _finish_metrics(session, match, season, result)
+    session.add(match)
+    session.commit()
 
 
 def _reconcile(result: dict, warnings: list) -> None:

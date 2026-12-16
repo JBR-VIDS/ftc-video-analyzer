@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import autopilot, detect, phone, scoreboard
+from . import autopilot, detect, inbox, phone, scoreboard
 from .api import router
 from .db import init_db
 from .seasons import load_seasons
@@ -22,7 +22,9 @@ async def lifespan(app: FastAPI):
     load_seasons()  # fail fast if a season config is broken
     phone.get_token()  # create the pairing code on first run
     autopilot.start_worker()
+    inbox.start_watcher()
     yield
+    inbox.stop_watcher()
     autopilot.stop_worker()
 
 
@@ -47,6 +49,7 @@ app.include_router(phone.router)
 app.include_router(detect.router)
 app.include_router(scoreboard.router)
 app.include_router(autopilot.router)
+app.include_router(inbox.router)
 
 
 @app.get("/api/health")

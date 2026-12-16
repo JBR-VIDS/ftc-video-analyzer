@@ -58,7 +58,13 @@ class Match(SQLModel, table=True):
     analysis_stage: Optional[str] = None
     analysis_error: Optional[str] = None
     analysis_json: Optional[str] = None  # the full result, as JSON
-    start_source: Optional[str] = None  # how start_offset was set: "manual", "audio" or "motion"
+    start_source: Optional[str] = None  # how start_offset was set: "manual", "clock", "audio", "official" or "motion"
+    # Tied to the official result once found (lets the season view join video analysis with FTCScout data)
+    event_code: Optional[str] = Field(default=None, index=True)
+    official_desc: Optional[str] = None  # e.g. "Q-4"
+    played_at: Optional[datetime] = None  # official start time (UTC)
+    metrics_json: Optional[str] = None  # everything measured for this match, flat (see metrics.py)
+    import_key: Optional[str] = Field(default=None, index=True)  # file name + size: importing the same file twice is a no-op
 
 
 class MatchAction(SQLModel, table=True):

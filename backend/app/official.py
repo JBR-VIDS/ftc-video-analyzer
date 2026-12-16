@@ -20,16 +20,21 @@ TIMEOUT_S = 20
 CACHE_S = 300
 _cache: dict = {}
 
-_SCORE_FIELDS = ("autoPoints dcPoints totalPoints totalPointsNp penaltyPointsByOpp autoLeavePoints autoParkPoints "
-                 "autoHivePoints autoHiveTips dcHivePoints dcFlowerPoints dcGardenPoints dcParkPoints tips")
+_SCORE_FIELDS = ("autoPoints dcPoints totalPoints totalPointsNp penaltyPointsByOpp penaltyPointsCommitted autoLeavePoints "
+                 "autoParkPoints autoHivePoints autoHiveTips dcHivePoints dcFlowerPoints dcGardenPoints dcParkPoints tips "
+                 "swarmRp pollinator1Rp pollinator2Rp minorsCommitted majorsCommitted minorsByOpp majorsByOpp")
+_STAT_FIELDS = "rank rp wins losses ties qualMatchesPlayed opr{totalPoints autoPoints dcPoints} avg{totalPoints autoPoints dcPoints}"
 
 
 def _query(season: int) -> str:
     # The score breakdown fields are specific to one game (named for its season year).
-    return ("query($n:Int!){ teamByNumber(number:$n){ number name events(season:%d){ eventCode "
-            "event{ name start end timezone } matches{ alliance station match{ matchNum series tournamentLevel "
+    return ("query($n:Int!){ teamByNumber(number:$n){ number name "
+            "quickStats(season:%d){ tot{value rank} auto{value rank} dc{value rank} eg{value rank} count } "
+            "events(season:%d){ eventCode event{ name start end timezone } "
+            "stats{ ... on TeamEventStats%d { %s } } matches{ alliance station match{ matchNum series tournamentLevel "
             "description actualStartTime postResultTime hasBeenPlayed teams{ teamNumber alliance station } "
-            "scores{ ... on MatchScores%d { red{ %s } blue{ %s } } } } } } } }" % (season, season, _SCORE_FIELDS, _SCORE_FIELDS))
+            "scores{ ... on MatchScores%d { red{ %s } blue{ %s } } } } } } } }"
+            % (season, season, season, _STAT_FIELDS, season, _SCORE_FIELDS, _SCORE_FIELDS))
 
 
 def _post(query: str, variables: dict) -> dict:
