@@ -199,7 +199,7 @@ export default function MatchWorkspace() {
     if (!window.confirm('Delete this match, its video, and all its tags? This cannot be undone.')) return
     try {
       await api.deleteMatch(id)
-      navigate('/')
+      navigate('/matches')
     } catch (e) { setError(e) }
   }
 

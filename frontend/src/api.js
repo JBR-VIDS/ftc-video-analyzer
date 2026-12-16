@@ -47,6 +47,20 @@ export const api = {
   analysis: (matchId) => request('GET', `/api/matches/${matchId}/analysis`),
   analyze: (matchId) => request('POST', `/api/matches/${matchId}/analyze`),
 
+  settings: () => request('GET', '/api/settings'),
+  saveSettings: (data) => request('PUT', '/api/settings', data),
+  overview: (team) => request('GET', team ? `/api/season/overview?team=${team}` : '/api/season/overview'),
+  queue: () => request('GET', '/api/analysis/queue'),
+  rerunAll: () => request('POST', '/api/analysis/rerun-all'),
+  inboxUpload: async (files) => {
+    const form = new FormData()
+    for (const f of files) form.append('files', f)
+    const res = await fetch('/api/inbox/upload', { method: 'POST', body: form })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Upload failed')
+    return data
+  },
+
   pairing: () => request('GET', '/api/phone/pairing'),
   resetPairing: () => request('POST', '/api/phone/pairing/reset'),
 

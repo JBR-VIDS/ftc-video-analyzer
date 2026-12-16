@@ -8,6 +8,15 @@ Three parts that work together:
 | **Android recorder** | `recorder/` | Films matches with filming rules enforced, uploads them to the laptop over Wi-Fi, stops recording by itself |
 | Backend + web UI | `backend/`, `frontend/` | The engine the desktop app runs; also usable on their own for development |
 
+## Using it (the short version)
+
+1. Install the desktop app, open it, type your **team number** once.
+2. **Drag your match videos onto the Season page** (or copy them into the inbox folder shown there). Nothing else to fill in.
+3. Come back in a few minutes: each match is tied to its official result, and the Season page shows how your team is **growing**.
+
+**What it tracks per match** (about 25 numbers, all automatic): alliance and opponent score, margin, win; autonomous points (leave, park, hive); TeleOp points (hive, flower, garden); endgame park; tips; bonus ranking points; penalties given and received; fouls; and from your video: how busy the field was in autonomous, TeleOp and the last 30 s, seconds with nothing moving, camera steadiness, and hand-tagged scores if you add any. **Growth** compares the first half of your matches to the second half per metric (and the per-match trend), and only calls it "improving" or "declining" when the change is bigger than the match-to-match noise. Penalties going down counts as improving.
+The season history also includes every official match your team played that you **didn't** film (from FTCScout), plus per-event rank, record and OPR.
+
 ## The automatic pipeline (no human steps after upload)
 
 The moment a video arrives (from the phone, or uploaded in the app), the laptop analyzes it in the background. Nobody presses anything. Status shows on the dashboard ("Analyzing…" → "Analyzed"), and the match page and report show the results.

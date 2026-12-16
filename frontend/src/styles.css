@@ -241,3 +241,10 @@ table.data tbody tr.clickable:hover td { background: var(--surface-2); }
 pre.cmd { background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px;
   font-family: var(--mono); font-size: 12px; overflow-x: auto; margin: 6px 0 0; white-space: pre; }
 ol.steps-list { margin: 0; padding-left: 18px; display: grid; gap: 14px; }
+
+/* season page */
+.dropzone { border: 2px dashed var(--border-strong); border-radius: var(--radius); padding: 18px 20px; text-align: center;
+  color: var(--text-secondary); transition: border-color .15s, background .15s; }
+.dropzone.over { border-color: var(--accent); background: rgba(51, 140, 237, 0.08); }
+.tile-btn { text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.tile-btn:hover, .tile-btn.active { border-color: var(--accent); }
