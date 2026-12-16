@@ -1,0 +1,293 @@
+"""Automatic analysis: when a video lands (from the phone or an upload), analyze it with no human steps.
+
+Stages, each safe to skip when its inputs aren't available:
+  1. check   - can the video be decoded? Convert odd phone formats if not.
+  2. timing  - find match start from the field sounds (fallback: when the field starts moving).
+  3. motion  - field activity: heatmap, quiet stretches (no training needed).
+  4. scores  - livestream scoreboard (alliance totals), or the trained goal model, if installed.
+  5. save    - results + tags, status "done". Anything that fails is recorded, never silent.
+
+Honesty rules: tags from the AI model are counted automatically only when the model is
+confident AND wasn't trained purely on synthetic data; a person's earlier decisions are never
+overwritten; every result carries a `warnings` list that the UI shows.
+"""
+import json
+import os
+import queue
+import threading
+import traceback
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlmodel import Session, select
+
+from . import media, motion, timing
+from .db import engine, get_session
+from .models import Match, MatchAction
+from .seasons import get_season
+
+router = APIRouter(prefix="/api")
+
+ANALYSIS_VERSION = 1
+_queue: "queue.Queue[int]" = queue.Queue()
+_worker: Optional[threading.Thread] = None
+_stop = threading.Event()
+
+
+# ---------- queue / worker ----------
+
+def enqueue(match_id: int) -> None:
+    """Mark a match for analysis and wake the worker. Cheap; safe to call from request handlers."""
+    with Session(engine) as session:
+        match = session.get(Match, match_id)
+        if not match or not match.video_path:
+            return
+        if match.analysis_status == "running":
+            return  # already in progress
+        match.analysis_status, match.analysis_stage, match.analysis_error = "queued", "waiting", None
+        session.add(match)
+        session.commit()
+    _queue.put(match_id)
+
+
+def start_worker() -> None:
+    """Start the background thread (once) and pick up anything an earlier run left unfinished."""
+    global _worker
+    if os.environ.get("FTC_NO_WORKER") == "1" or (_worker and _worker.is_alive()):
+        return
+    _stop.clear()
+    with Session(engine) as session:
+        for m in session.exec(select(Match).where(Match.analysis_status.in_(("queued", "running")))):
+            _queue.put(m.id)
+    _worker = threading.Thread(target=_loop, name="autopilot", daemon=True)
+    _worker.start()
+
+
+def stop_worker() -> None:
+    _stop.set()
+    _queue.put(-1)
+
+
+def _loop() -> None:
+    while not _stop.is_set():
+        match_id = _queue.get()
+        if match_id < 0 or _stop.is_set():
+            return
+        run_pipeline(match_id)
+
+
+# ---------- the pipeline ----------
+
+class _Progress:
+    def __init__(self, match_id: int):
+        self.match_id = match_id
+
+    def stage(self, name: str) -> None:
+        with Session(engine) as session:
+            m = session.get(Match, self.match_id)
+            m.analysis_stage = name
+            session.add(m)
+            session.commit()
+
+
+def run_pipeline(match_id: int) -> dict:
+    """Analyze one match start to finish. Never raises: failures are stored on the match."""
+    progress = _Progress(match_id)
+    with Session(engine) as session:
+        match = session.get(Match, match_id)
+        if not match or not match.video_path or not Path(match.video_path).exists():
+            return {}
+        match.analysis_status, match.analysis_error = "running", None
+        session.add(match)
+        session.commit()
+    result = {"version": ANALYSIS_VERSION, "warnings": [],
+              "started_at": datetime.now(timezone.utc).isoformat()}
+    try:
+        with Session(engine) as session:
+            _analyze(session, session.get(Match, match_id), result, progress)
+            m = session.get(Match, match_id)
+            m.analysis_status, m.analysis_stage, m.analysis_error = "done", "finished", None
+            result["finished_at"] = datetime.now(timezone.utc).isoformat()
+            m.analysis_json = json.dumps(result)
+            session.add(m)
+            session.commit()
+    except Exception as exc:  # recorded for the user; the app keeps running
+        with Session(engine) as session:
+            m = session.get(Match, match_id)
+            m.analysis_status = "failed"
+            m.analysis_error = str(exc) if isinstance(exc, (ValueError, RuntimeError)) else f"{type(exc).__name__}: {exc}"
+            result["traceback"] = traceback.format_exc()[-2000:]
+            m.analysis_json = json.dumps(result)
+            session.add(m)
+            session.commit()
+    return result
+
+
+def _analyze(session: Session, match: Match, result: dict, progress: _Progress) -> None:
+    season = get_season(match.season_key)
+    if not season:
+        raise RuntimeError(f"Season config '{match.season_key}' is missing.")
+    warnings = result["warnings"]
+
+    # 1. check the video
+    progress.stage("checking video")
+    try:
+        info = media.probe(match.video_path)
+    except ValueError:
+        converted = str(Path(match.video_path).with_suffix(".h264.mp4"))
+        if not media.transcode_to_h264(match.video_path, converted):
+            raise ValueError("This video format can't be read, and converting it failed. Re-record, or convert "
+                             "it to H.264 MP4.")
+        Path(match.video_path).unlink(missing_ok=True)
+        match.video_path = converted
+        session.add(match)
+        session.commit()
+        info = media.probe(converted)
+        info["converted"] = True
+    result["video"] = info
+    if info["duration"] < season.match_length * 0.5:
+        warnings.append(f"The video is only {info['duration']:.0f}s long but a match is {season.match_length:.0f}s: "
+                        "was recording stopped early?")
+    if match.camera_moved:
+        warnings.append("The phone moved while recording, so position-based results are less reliable.")
+
+    # 2. timing: a person's setting always wins
+    progress.stage("finding match start")
+    keep_manual = match.start_source == "manual" and match.start_offset is not None
+    timing_result: dict = {"method": "manual" if keep_manual else None}
+    if not keep_manual:
+        audio = media.extract_audio(match.video_path)
+        if audio is None:
+            timing_result["audio"] = "no audio track (or no ffmpeg)"
+        elif season.sound_cues:
+            found = timing.timing_from_audio(audio, media.AUDIO_RATE, season.sound_cues)
+            if found:
+                timing_result.update(method="audio", **found)
+            else:
+                timing_result["audio"] = "couldn't match the field sounds"
+    result["timing"] = timing_result
+
+    # 3. field activity (needs a start only for the match-window numbers)
+    progress.stage("measuring field activity")
+    start = match.start_offset if keep_manual else timing_result.get("start")
+    activity = motion.analyze_motion(match.video_path, start, season.match_length, info["fps"])
+    if start is None:
+        guess = timing.start_from_motion(activity["activity"], activity["step_s"], activity["quiet_level"])
+        if guess is not None:
+            start = guess
+            timing_result.update(method="motion", start=guess, confidence=0.3)
+            warnings.append("Match start came from when the robots started moving, not from the field sounds. "
+                            "Check period boundaries.")
+            motion.apply_start(activity, guess, season.match_length)
+        else:
+            warnings.append("Couldn't find the match start. Times are shown from the start of the video.")
+    elif timing_result["method"] == "audio" and timing_result.get("confidence", 1) < 0.6:
+        warnings.append("Match start rests on few matching field sounds: verify it.")
+    result["activity"] = activity
+    if start is not None and not keep_manual:
+        match.start_offset = start
+        match.start_source = timing_result["method"]
+        session.add(match)
+        session.commit()
+    result["timing"] = timing_result
+
+    # 4. scores
+    progress.stage("detecting scores")
+    result["scores"] = _detect_scores(session, match, season, start, info, warnings)
+
+
+def _detect_scores(session: Session, match: Match, season, start: Optional[float], info: dict, warnings: list) -> dict:
+    from . import detect, scoreboard
+
+    # Livestream recordings carry the official score on screen: read it (alliance totals).
+    try:
+        if scoreboard.looks_like_livestream(match.video_path):
+            rows = scoreboard.read_overlay(match.video_path)
+            sides = {}
+            for side in ("red", "blue"):
+                changes, rate = scoreboard.score_changes(rows, side)
+                finals = [c["to"] for c in changes]
+                sides[side] = {"changes": changes, "read_rate": round(rate, 2),
+                               "final": finals[-1] if finals else None}
+            return {"source": "scoreboard", "alliance_scores": sides,
+                    "note": "Alliance totals read from the on-screen scoreboard. They aren't credited to one robot."}
+    except Exception as exc:
+        warnings.append(f"Scoreboard reading failed: {exc}")
+
+    # Phone footage: the trained goal model, if there is one.
+    try:
+        ort_session, meta = detect.load_model()
+    except Exception as exc:
+        return {"source": "none", "reason": f"The installed AI model couldn't be loaded: {exc}"}
+    if ort_session is None:
+        return {"source": "none", "reason": "No scoring model is installed yet. Match timing and robot activity "
+                                            "were analyzed; counting scores from phone video needs a model "
+                                            "trained on tagged matches (AI detection page)."}
+    rois = json.loads(match.goal_rois) if match.goal_rois else [g.model_dump() for g in season.default_goals]
+    if not rois:
+        return {"source": "none", "reason": "The season config has no default goal position, and none was marked "
+                                            "on this video."}
+    if match.camera_moved:
+        return {"source": "none", "reason": "The phone moved, so the goal isn't where the model expects."}
+    if not season.event_type(meta["event_type"]):
+        return {"source": "none", "reason": f"This season has no '{meta['event_type']}' action."}
+
+    found = detect.detect_scores(match.video_path, rois, ort_session, meta)
+    synthetic = bool(meta.get("synthetic"))
+    accept_at = max(season.auto_accept_confidence, float(meta["threshold"]))
+
+    # Only machine tags this pipeline made are replaced; a person's own tags and decisions stay.
+    for a in session.exec(select(MatchAction).where(
+            MatchAction.match_id == match.id,
+            ((MatchAction.source == "autopilot") | ((MatchAction.source == "auto") & (MatchAction.confirmed == False))))):  # noqa: E712
+        session.delete(a)
+    existing = list(session.exec(select(MatchAction).where(
+        MatchAction.match_id == match.id, MatchAction.event_type == meta["event_type"])))
+    accepted = suggested = 0
+    for t, p in found:
+        if any(abs(a.video_time - t) < 1.0 for a in existing):
+            continue
+        sure = p >= accept_at and not synthetic
+        session.add(MatchAction(match_id=match.id, event_type=meta["event_type"], video_time=t, confidence=p,
+                                source="autopilot" if sure else "auto", confirmed=sure))
+        accepted += sure
+        suggested += not sure
+    session.commit()
+    if synthetic:
+        warnings.append("The installed model was trained on synthetic data only: its detections are suggestions "
+                        "and were NOT counted.")
+    return {"source": "model", "found": len(found), "accepted": accepted, "suggested_only": suggested,
+            "accept_confidence": accept_at, "synthetic_model": synthetic}
+
+
+# ---------- routes ----------
+
+@router.get("/matches/{match_id}/analysis")
+def read_analysis(match_id: int, session: Session = Depends(get_session)):
+    match = session.get(Match, match_id)
+    if not match:
+        raise HTTPException(404, "Match not found")
+    result = json.loads(match.analysis_json) if match.analysis_json else None
+    if result:
+        result.pop("traceback", None)
+    return {"status": match.analysis_status, "stage": match.analysis_stage, "error": match.analysis_error,
+            "start_source": match.start_source, "result": result}
+
+
+@router.post("/matches/{match_id}/analyze", status_code=202)
+def rerun_analysis(match_id: int, session: Session = Depends(get_session)):
+    match = session.get(Match, match_id)
+    if not match:
+        raise HTTPException(404, "Match not found")
+    if not match.video_path or not Path(match.video_path).exists():
+        raise HTTPException(409, "Upload the match video first.")
+    enqueue(match_id)
+    return {"queued": True}
+
+
+@router.get("/analysis/queue")
+def queue_status(session: Session = Depends(get_session)):
+    rows = session.exec(select(Match.analysis_status)).all()
+    return {s: sum(1 for r in rows if r == s) for s in ("queued", "running", "done", "failed")}

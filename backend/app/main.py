@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import detect, phone, scoreboard
+from . import autopilot, detect, phone, scoreboard
 from .api import router
 from .db import init_db
 from .seasons import load_seasons
@@ -21,10 +21,12 @@ async def lifespan(app: FastAPI):
     init_db()
     load_seasons()  # fail fast if a season config is broken
     phone.get_token()  # create the pairing code on first run
+    autopilot.start_worker()
     yield
+    autopilot.stop_worker()
 
 
-app = FastAPI(title="FTC Video Analyzer", version="0.3.0", lifespan=lifespan)
+app = FastAPI(title="FTC Video Analyzer", version="0.4.0", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -44,6 +46,7 @@ app.include_router(router)
 app.include_router(phone.router)
 app.include_router(detect.router)
 app.include_router(scoreboard.router)
+app.include_router(autopilot.router)
 
 
 @app.get("/api/health")

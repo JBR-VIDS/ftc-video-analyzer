@@ -15,6 +15,7 @@ class TaggedAction:
     event_type: str
     video_time: float
     confirmed: bool = True
+    source: str = "manual"
 
 
 def _r(x: Optional[float], nd: int = 1) -> Optional[float]:
@@ -103,6 +104,9 @@ def compute_match_stats(actions: list[TaggedAction], season: Season, start_offse
     outside = len(rows) - len(in_match)
     if outside:
         warnings.append(f"{outside} tag(s) fall outside the match window and were ignored.")
+    auto_counted = sum(1 for a in used if a.source == "autopilot")
+    if auto_counted:
+        warnings.append(f"{auto_counted} tag(s) were detected automatically and counted without a person checking.")
     unconfirmed = len(actions) - len(used)
     if unconfirmed:
         warnings.append(f"{unconfirmed} unconfirmed or unknown tag(s) were excluded.")
@@ -115,6 +119,7 @@ def compute_match_stats(actions: list[TaggedAction], season: Season, start_offse
         "idle_total_s": _r(idle_total),
         "idle_pct": _r(idle_total / active_time, 3) if active_time else None,
         "tag_count": len(in_match),
+        "auto_tag_count": sum(1 for a in used if a.source == "autopilot"),
         "warnings": warnings,
     }
 

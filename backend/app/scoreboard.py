@@ -50,6 +50,46 @@ def _ocr(exe, img, whitelist):
     return out.stdout.strip()
 
 
+def _read_box(exe, frame, name, sx, sy) -> str:
+    import cv2
+
+    x0, y0, x1, y1 = BOXES[name]
+    crop = frame[int(y0 * sy):int(y1 * sy), int(x0 * sx):int(x1 * sx)]
+    g = cv2.resize(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY), None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+    if name == "clock":  # dark digits on white
+        variants = [cv2.threshold(g, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1]]
+    else:  # white digits on red/blue -> black on white; two thresholds, first readable wins
+        variants = [cv2.threshold(g, 200, 255, cv2.THRESH_BINARY_INV)[1],
+                    cv2.threshold(g, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)[1]]
+    text = ""
+    for b in variants:
+        b = cv2.copyMakeBorder(b, 12, 12, 12, 12, cv2.BORDER_CONSTANT, value=255)
+        text = _ocr(exe, b, "0123456789:" if name == "clock" else "0123456789")
+        if re.fullmatch(r"\d:\d\d" if name == "clock" else r"\d{1,3}", text):
+            break
+    return text
+
+
+def looks_like_livestream(video_path: str, samples: int = 6) -> bool:
+    """Cheap check (a few frames) for the standard score overlay, so phone footage isn't OCR'd for minutes."""
+    import cv2
+
+    exe = tesseract_path()
+    if not exe:
+        return False
+    cap = cv2.VideoCapture(str(video_path))
+    total = cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0
+    sx, sy = cap.get(cv2.CAP_PROP_FRAME_WIDTH) / REF_W, cap.get(cv2.CAP_PROP_FRAME_HEIGHT) / REF_H
+    good = 0
+    for k in range(samples):
+        cap.set(cv2.CAP_PROP_POS_FRAMES, int(total * (k + 1) / (samples + 1)))
+        ok, frame = cap.read()
+        if ok and all(re.fullmatch(r"\d{1,3}", _read_box(exe, frame, side, sx, sy) or "") for side in ("red", "blue")):
+            good += 1
+    cap.release()
+    return good >= samples * 0.6
+
+
 def read_overlay(video_path: str, samples_per_second: float = 2.0) -> list[dict]:
     """Returns one row per sample: {t, red, blue, clock} as raw OCR text."""
     import cv2
@@ -66,21 +106,8 @@ def read_overlay(video_path: str, samples_per_second: float = 2.0) -> list[dict]
             if not ok:
                 break
             row = {"t": round(i / fps, 2)}
-            for name, (x0, y0, x1, y1) in BOXES.items():
-                crop = frame[int(y0 * sy):int(y1 * sy), int(x0 * sx):int(x1 * sx)]
-                g = cv2.resize(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY), None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
-                if name == "clock":  # dark digits on white
-                    variants = [cv2.threshold(g, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1]]
-                else:  # white digits on red/blue -> black on white; two thresholds, first readable wins
-                    variants = [cv2.threshold(g, 200, 255, cv2.THRESH_BINARY_INV)[1],
-                                cv2.threshold(g, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)[1]]
-                text = ""
-                for b in variants:
-                    b = cv2.copyMakeBorder(b, 12, 12, 12, 12, cv2.BORDER_CONSTANT, value=255)
-                    text = _ocr(exe, b, "0123456789:" if name == "clock" else "0123456789")
-                    if re.fullmatch(r"\d:\d\d" if name == "clock" else r"\d{1,3}", text):
-                        break
-                row[name] = text
+            for name in BOXES:
+                row[name] = _read_box(exe, frame, name, sx, sy)
             rows.append(row)
         i += 1
     cap.release()

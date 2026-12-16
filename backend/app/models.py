@@ -53,6 +53,12 @@ class Match(SQLModel, table=True):
     # and whether every scoring attempt in this match has been tagged (needed to train on it).
     goal_rois: Optional[str] = None
     training_ready: bool = False
+    # Automatic analysis (see autopilot.py). status: None/"queued"/"running"/"done"/"failed"
+    analysis_status: Optional[str] = Field(default=None, index=True)
+    analysis_stage: Optional[str] = None
+    analysis_error: Optional[str] = None
+    analysis_json: Optional[str] = None  # the full result, as JSON
+    start_source: Optional[str] = None  # how start_offset was set: "manual", "audio" or "motion"
 
 
 class MatchAction(SQLModel, table=True):
@@ -60,7 +66,9 @@ class MatchAction(SQLModel, table=True):
     match_id: int = Field(foreign_key="match.id", index=True)
     event_type: str
     video_time: float  # seconds into the video file
-    source: str = "manual"  # "manual" (a person), "auto" (AI model) or "scoreboard" (livestream overlay)
+    # "manual" (a person), "auto" (AI model suggestion), "scoreboard" (livestream overlay),
+    # or "autopilot" (detected and accepted automatically, no person involved)
+    source: str = "manual"
     confidence: Optional[float] = None  # only for auto-detected actions
     confirmed: bool = True  # auto actions start unconfirmed until a human checks them
     note: Optional[str] = None
@@ -136,6 +144,9 @@ class MatchRead(SQLModel):
     goal_rois: list[dict] = []
     training_ready: bool = False
     auto_pending: int = 0  # auto-detected tags waiting for a person to confirm
+    analysis_status: Optional[str] = None
+    analysis_stage: Optional[str] = None
+    start_source: Optional[str] = None
 
 
 class ActionCreate(SQLModel):

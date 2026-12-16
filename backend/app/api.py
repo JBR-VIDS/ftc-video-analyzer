@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlmodel import Session, func, select
 
+from . import autopilot
 from .db import VIDEO_DIR, get_session
 from .models import (ActionCreate, ActionUpdate, Competition, Match, MatchAction, MatchCreate,
                      MatchRead, MatchUpdate, Team)
@@ -87,12 +88,14 @@ def _read(session: Session, match: Match) -> MatchRead:
         camera_moved=match.camera_moved, moved_seconds=match.moved_seconds,
         goal_rois=json.loads(match.goal_rois) if match.goal_rois else [],
         training_ready=match.training_ready, auto_pending=pending,
+        analysis_status=match.analysis_status, analysis_stage=match.analysis_stage,
+        start_source=match.start_source,
     )
 
 
 def _stats(session: Session, match: Match) -> dict:
     season = _season_for(match)
-    tagged = [TaggedAction(a.event_type, a.video_time, a.confirmed) for a in _actions(session, match.id)]
+    tagged = [TaggedAction(a.event_type, a.video_time, a.confirmed, a.source) for a in _actions(session, match.id)]
     return compute_match_stats(tagged, season, match.start_offset)
 
 
@@ -151,6 +154,8 @@ def update_match(match_id: int, data: MatchUpdate, session: Session = Depends(ge
     if "goal_rois" in changes:
         rois = changes.pop("goal_rois")
         match.goal_rois = json.dumps([{k: round(r[k], 4) for k in "xywh"} for r in rois]) if rois else None
+    if "start_offset" in changes:
+        match.start_source = "manual" if changes["start_offset"] is not None else None
     for key, value in changes.items():
         setattr(match, key, value)
     session.add(match)
@@ -200,6 +205,8 @@ async def save_video(session: Session, match: Match, file: UploadFile) -> None:
     match.video_original_name = Path(file.filename).name
     session.add(match)
     session.commit()
+    session.refresh(match)
+    autopilot.enqueue(match.id)  # analysis starts by itself; nobody has to press anything
     session.refresh(match)
 
 
@@ -256,6 +263,8 @@ def update_action(action_id: int, data: ActionUpdate, session: Session = Depends
         _validate_event_type(session.get(Match, action.match_id), changes["event_type"])
     for key, value in changes.items():
         setattr(action, key, value)
+    if ({"event_type", "video_time"} & changes.keys() or changes.get("confirmed")) and action.source != "manual":
+        action.source, action.confirmed = "manual", True  # a person has now made this decision
     session.add(action)
     session.commit()
     session.refresh(action)
