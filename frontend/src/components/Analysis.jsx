@@ -5,7 +5,9 @@ import { Warnings } from './common.jsx'
 
 const METHOD = {
   manual: 'set by a person',
-  audio: 'found from the field sounds',
+  clock: 'read from the field clock in the video',
+  audio: 'found from the field buzzers',
+  official: 'from the official start time (FTCScout)',
   motion: 'guessed from when the robots started moving (low confidence)',
 }
 
@@ -51,12 +53,16 @@ export default function AnalysisPanel({ matchId, onChange, matchLength = 158 }) 
       {a.status === 'done' && r && (
         <>
           <Warnings items={r.warnings} />
+          <Official o={r.official} />
           <table className="data" style={{ marginTop: 8 }}>
             <tbody>
               <tr><td>Match start</td><td>
                 {r.timing?.start != null || a.start_source
                   ? <><b>{fmtTime(r.timing.start)}</b> into the video <span className="muted">· {METHOD[r.timing.method] || r.timing.method}
-                    {r.timing.matched ? ` · ${r.timing.matched} of ${r.timing.of} field sounds matched` : ''}</span></>
+                    {r.timing.agreeing_methods > 1 ? ` · ${r.timing.agreeing_methods} independent methods agree` : ''}</span>
+                    {r.timing.estimates?.length > 1 && (
+                      <div className="muted small">{r.timing.estimates.map((e) => `${e.method} ${fmtTime(e.start)}`).join(' · ')}</div>
+                    )}</>
                   : <span style={{ color: 'var(--warning)' }}>Not found{r.timing?.audio ? ` (${r.timing.audio})` : ''}</span>}
               </td></tr>
               <tr><td>Scores</td><td><Scores s={r.scores} /></td></tr>
@@ -69,6 +75,42 @@ export default function AnalysisPanel({ matchId, onChange, matchLength = 158 }) 
           {r.activity && <ActivityChart act={r.activity} start={r.timing?.start} length={matchLength} />}
           {r.activity && <Heatmap act={r.activity} />}
         </>
+      )}
+    </div>
+  )
+}
+
+function Official({ o }) {
+  if (!o) return null
+  if (o.status !== 'found') {
+    return <div className="muted small" style={{ marginTop: 8 }}>Official result: {o.reason}</div>
+  }
+  const row = (label, key) => (
+    <tr><td>{label}</td>
+      <td className="r">{o.scores?.red?.[key] ?? '–'}</td>
+      <td className="r">{o.scores?.blue?.[key] ?? '–'}</td></tr>
+  )
+  const mine = o.alliance
+  return (
+    <div style={{ marginTop: 8 }}>
+      <div><b>Official result</b> · <a href={o.event.url} target="_blank" rel="noreferrer">{o.event.name}</a> · {o.match.description}
+        <span className="muted small"> · matched by {o.how} · {o.source}</span></div>
+      <div className="small muted">
+        {['red', 'blue'].map((a) => (
+          <span key={a} style={{ marginRight: 12 }}>
+            <b style={{ color: a === 'red' ? 'var(--red, #e24d4d)' : 'var(--accent)' }}>{a === 'red' ? 'Red' : 'Blue'}{a === mine ? ' (this team)' : ''}</b>{' '}
+            {o.teams.filter((t) => t.alliance === a).map((t) => t.team).join(' + ')}
+          </span>
+        ))}
+      </div>
+      {o.scores && (
+        <table className="data" style={{ maxWidth: 420, marginTop: 4 }}>
+          <thead><tr><th></th><th className="r">Red</th><th className="r">Blue</th></tr></thead>
+          <tbody>
+            {row('Autonomous', 'autoPoints')}{row('TeleOp', 'dcPoints')}{row('Penalties given', 'penaltyPointsByOpp')}
+            <tr><td><b>Total</b></td><td className="r"><b>{o.scores.red?.totalPoints}</b></td><td className="r"><b>{o.scores.blue?.totalPoints}</b></td></tr>
+          </tbody>
+        </table>
       )}
     </div>
   )

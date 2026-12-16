@@ -4,8 +4,9 @@ sqlmodel==0.0.50
 python-multipart==0.0.32
 # AI detection (running a trained model; training itself uses ml/requirements-ml.txt)
 numpy==2.5.3
-opencv-python-headless==5.0.0.93
+opencv-python==5.0.0.93  # (not -headless: rapidocr requires this one)
 onnxruntime==1.29.0
+rapidocr-onnxruntime==1.2.3  # reads the field clock in the video (models bundled, no separate install)
 imageio-ffmpeg==0.6.0  # bundled ffmpeg: reads audio for match timing, converts odd phone formats
 # testing
 pytest==9.1.1

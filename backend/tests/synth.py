@@ -15,9 +15,16 @@ def make_audio(path: Path, length_s: float, beeps: list[float], seed=0, claps: l
     t = np.arange(int(length_s * RATE)) / RATE
     x = rng.normal(0, 0.02, len(t))  # crowd murmur
     x += 0.03 * np.sin(2 * np.pi * 120 * t) * (1 + np.sin(t))  # rumble
-    for b in beeps:  # 0.8 s field buzzer at 1.2 kHz
-        m = (t >= b) & (t < b + 0.8)
-        x[m] += 0.4 * np.sin(2 * np.pi * 1200 * t[m])
+    for b in beeps:  # like the real field buzzer: a 1.6 s ladder of steady lines around 3.3 kHz
+        m = (t >= b) & (t < b + 1.6)
+        for f in range(3100, 3700, 90):
+            x[m] += 0.02 * np.sin(2 * np.pi * f * t[m])
+    # crowd-like speech: gliding harmonics that must NOT look like a buzzer
+    for c0 in np.arange(2, length_s - 3, 4.0):
+        m = (t >= c0) & (t < c0 + 1.5)
+        glide = 200 + 120 * (t[m] - c0)
+        for h in range(1, 20):
+            x[m] += 0.015 * np.sin(2 * np.pi * h * np.cumsum(glide) / RATE)
     for c in claps:  # short, broadband clap: must be ignored
         i = int(c * RATE)
         x[i:i + 300] += rng.normal(0, 0.5, 300)

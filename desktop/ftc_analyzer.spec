@@ -16,7 +16,7 @@ if not (DIST / "index.html").exists():
 hidden = (
     collect_submodules("uvicorn")
     + collect_submodules("app")
-    + ["multipart", "python_multipart", "sqlalchemy.dialects.sqlite", "imageio_ffmpeg"]
+    + ["multipart", "python_multipart", "sqlalchemy.dialects.sqlite", "imageio_ffmpeg", "rapidocr_onnxruntime"]
 )
 
 a = Analysis(
@@ -25,7 +25,7 @@ a = Analysis(
     datas=[
         (str(ROOT / "backend" / "seasons"), "seasons"),
         (str(DIST), "frontend_dist"),
-    ] + collect_data_files("imageio_ffmpeg"),  # the bundled ffmpeg: audio for match timing
+    ] + collect_data_files("imageio_ffmpeg") + collect_data_files("rapidocr_onnxruntime"),  # the bundled ffmpeg: audio for match timing
     hiddenimports=hidden,
     # Training-only and unused heavy packages: never ship them in the app.
     excludes=["tkinter", "pytest", "torch", "torchvision", "onnx", "scipy", "pandas", "matplotlib", "IPython"],

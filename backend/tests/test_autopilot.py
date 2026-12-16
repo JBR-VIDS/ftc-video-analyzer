@@ -11,7 +11,7 @@ from app.seasons import Season, get_season
 from tests.synth import RATE, make_audio, make_video
 
 cv2 = pytest.importorskip("cv2")
-CUES = [0, 30, 38, 128, 158]
+CUES = [30, 38.9, 158]
 
 
 def onsets_for(beeps, length, seed=0, claps=()):
@@ -33,15 +33,15 @@ def test_timing_finds_start_from_field_sounds_despite_claps():
     start = 41.3
     beeps = [start + c for c in CUES]
     found = timing.fit_schedule(onsets_for(beeps, 215, claps=[5, 20.5, 77, 100, 140]), CUES)
-    assert found and abs(found["start"] - start) < 0.3
-    assert found["matched"] == 5 and found["confidence"] == 1.0
+    assert found and abs(found["start"] - start) < 0.6
+    assert found["matched"] == 3 and found["confidence"] == 1.0
 
 
 def test_timing_survives_missing_sounds_and_distractor_beep():
     start = 12.0
-    beeps = [start, start + 30, start + 158, 3.0, 90.0]  # two real middle sounds missed, two stray beeps
+    beeps = [start + 30, start + 158, 3.0, 90.0]  # TeleOp-start sound missed, two stray beeps
     found = timing.fit_schedule(onsets_for(beeps, 190), CUES)
-    assert found and abs(found["start"] - start) < 0.3 and found["matched"] >= 3
+    assert found and abs(found["start"] - start) < 0.6 and found["matched"] == 2
 
 
 def test_timing_gives_up_on_unrelated_sounds():
@@ -51,7 +51,7 @@ def test_timing_gives_up_on_unrelated_sounds():
 def short_season() -> Season:
     s = get_season("biobuzz-2026")
     return s.model_copy(update={
-        "sound_cues": [0, 6, 8, 14, 18],
+        "sound_cues": [6, 9, 18],
         "periods": [p.model_copy(update={"start": a, "end": b}) for p, (a, b) in
                     zip(s.periods, [(0, 6), (6, 8), (8, 18)])],
     })
@@ -60,6 +60,8 @@ def short_season() -> Season:
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setattr(autopilot, "get_season", lambda key: short_season())
+    monkeypatch.setattr(autopilot.official, "lookup", lambda *a, **k: {"status": "unavailable", "reason": "offline (test)"})
+    monkeypatch.setattr(autopilot.clock, "ocr_available", lambda: False)  # synthetic video has no clock
     with TestClient(app) as c:
         yield c
 
@@ -74,7 +76,7 @@ def upload(client, path):
 
 def test_full_pipeline_sets_start_and_measures_activity(client, tmp_path):
     start = 9.0
-    video = make_video(tmp_path / "m.mp4", 32, (start, start + 18), beeps=[start + c for c in [0, 6, 8, 14, 18]])
+    video = make_video(tmp_path / "m.mp4", 32, (start, start + 20), beeps=[start + c for c in [6, 9, 18]])
     mid = upload(client, video)
     assert client.get(f"/api/matches/{mid}").json()["analysis_status"] == "queued"  # queued by the upload itself
     autopilot.run_pipeline(mid)
@@ -104,7 +106,7 @@ def test_motion_fallback_when_no_audio(client, tmp_path):
 
 
 def test_a_persons_match_start_is_never_overwritten(client, tmp_path):
-    video = make_video(tmp_path / "p.mp4", 32, (9, 27), beeps=[9 + c for c in [0, 6, 8, 14, 18]])
+    video = make_video(tmp_path / "p.mp4", 32, (9, 27), beeps=[9 + c for c in [6, 9, 18]])
     mid = upload(client, video)
     client.patch(f"/api/matches/{mid}", json={"start_offset": 2.5})
     autopilot.run_pipeline(mid)

@@ -15,18 +15,22 @@ The moment a video arrives (from the phone, or uploaded in the app), the laptop 
 | Stage | What it does | Needs | Status |
 |---|---|---|---|
 | Check video | Decodes it; converts odd phone formats to H.264 | bundled ffmpeg | tested |
-| **Match start** | Finds the field sounds (start, end of auto, TeleOp, endgame, end) in the audio and fits the schedule from the season config. Falls back to when the robots start moving. A person's manual start is never overwritten | audio track | tested on synthetic audio only |
-| **Field activity** | Heatmap of where things moved, activity over time, stretches where the whole field is still | nothing | tested on synthetic video only |
-| **Scores, livestream** | Reads the on-screen score: final and per-change alliance scores | Tesseract OCR | tested on real BIOBUZZ stream (v0.3) |
+| **Official result** | Finds this exact match on [FTCScout](https://ftcscout.org) from the team number and *when the video was recorded* (Pixel file name or file timestamp), then pulls the real alliances, partners and scores with the auto/TeleOp/endgame breakdown. Fixes a wrongly entered alliance or match number from the recording time | internet | **tested live on 2 real matches** |
+| **Match start** | Three independent clues, best first: (1) the **field clock read from the video** (RapidOCR, bundled), (2) the field **buzzers** in the audio, (3) the official start time. Reports all of them and warns if they disagree by more than 2 s. A person's manual start is never overwritten | any one of them | **tuned on 2 real matches**: clock, audio and official agreed within 0.5 s |
+| **Field activity** | Heatmap and activity over time, with the phone's own shake subtracted out (footage is handheld), plus quiet stretches | nothing | tested on 2 real matches; plausible, not validated against hand counts |
+| **Scores, livestream** | Reads the on-screen score: alliance scores and each change | Tesseract OCR | tested on a real BIOBUZZ stream (v0.3); compared with the official total when available |
 | **Scores, phone footage** | Runs the goal model; detections at or above the season's `auto_accept_confidence` are counted automatically (marked `auto`), weaker ones stay as suggestions | a trained model | **no real model exists yet** |
+
+Official **alliance** scores arrive automatically for any match on FTCScout. What the video adds, and what still has no source: *which robot* scored, made vs missed, cycle times.
 
 **What is honestly NOT autonomous yet**
 - **Counting scores from phone video needs a trained model, and none exists.** Training needs tagged matches (the manual tagging view still exists for that). Until a model is installed, phone matches get timing and activity but no score counts, and the report says so.
 - The goal position comes from `default_goals` in the season config. It is empty, because the BIOBUZZ field geometry isn't in this repo. Fill it in (fractions of the frame for a correctly framed shot) or the model has nowhere to look.
 - A model trained only on synthetic data is detected and its detections are **never** auto-counted.
-- Timing thresholds (`backend/app/timing.py`) and the sound schedule in the season config are untuned guesses: no real recorded match audio has been tested.
-- Activity is field-wide. It doesn't tell robots apart or say which one is yours; "quiet" isn't one robot's idle time.
-- Livestream scoreboard scores are alliance totals, shown in the analysis panel but not credited to one robot.
+- Timing was tuned on **two** recordings from one event, one phone (Pixel). Other phones, other fields' timer screens, or a recording where the clock isn't visible will lean on the audio and the official start time. If the timer font or layout differs a lot, check `backend/app/clock.py` first.
+- The official lookup relies on the phone's clock (and the scorekeeper's) being roughly right. A recording time that's off by more than ~90 s falls back to the match number you typed.
+- Activity is everything moving in view, spectators and referees included. It doesn't tell robots apart or say which one is yours; "quiet" isn't one robot's idle time.
+- Scores from the official result and the livestream scoreboard are alliance totals, not credited to one robot.
 - The Windows installer is built by the GitHub workflow; it has not been built or run on Windows in this session.
 
 The manual tagging tools below still exist: use them to correct the automatic results and to create the training data a score model needs. Hand tags are marked `manual`. The database already has `source`, `confidence`, and `confirmed` fields, so auto-detected tags can be added in Stage 3 and kept separate from human-confirmed ones.

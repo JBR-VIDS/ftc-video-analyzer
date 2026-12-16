@@ -1,19 +1,24 @@
-"""Field activity from a fixed camera, with no training.
+"""Field activity from phone video, with no training.
 
-With the camera on a tripod, the background is the same every frame, so anything that differs
-from the "empty field" is robots, balls or people. We build the empty field as the median of
-frames spread across the video (robots move, so they drop out of the median), then measure
-how much differs, where, and when.
+The first version assumed a tripod: build an "empty field" background and measure what differs.
+Two real recordings showed that fails: phones are handheld (and auto-exposure drifts), so 30-60% of
+every frame "differed" from camera movement alone. Now:
+  1. Between consecutive samples (5 per second), estimate the camera's own movement from tracked
+     background features (optical flow + RANSAC similarity transform).
+  2. Undo it (warp the earlier frame onto the later one) and measure what still changed. That's
+     things really moving: robots, balls, people.
+  3. Also report how much the camera moved, so shaky footage is flagged instead of trusted.
 
-What this does NOT do: tell robots apart, or say which one is yours. "Quiet" means the whole
-field is still, not that one robot is idle.
+What this does NOT do: tell robots from referees and spectators in view, tell robots apart, or say
+which one is yours. "Quiet" means nothing is moving in view, not that one robot is idle.
 """
 from typing import Optional
 
 GRID_W, GRID_H = 16, 9
 SAMPLE_FPS = 5.0
-WORK_W = 192
-DIFF_THRESHOLD = 40  # colour levels (0-255) a pixel must change to count as "different"
+WORK_W = 320
+DIFF_THRESHOLD = 40        # colour levels a pixel must change (after undoing camera motion)
+SHAKE_FRACTION = 0.006     # camera shift per step, as a fraction of frame width, that counts as "moving"
 
 
 def analyze_motion(video_path: str, start_offset: Optional[float], match_length: float,
@@ -24,7 +29,10 @@ def analyze_motion(video_path: str, start_offset: Optional[float], match_length:
     cap = cv2.VideoCapture(str(video_path))
     fps = cap.get(cv2.CAP_PROP_FPS) or fps_hint or 30.0
     every = max(1, int(round(fps / SAMPLE_FPS)))
-    frames, times = [], []
+    kernel = np.ones((3, 3), np.uint8)
+    heat = np.zeros((GRID_H, GRID_W), np.float64)
+    activity, shake, reliable = [], [], []
+    prev = prev_gray = None
     i = 0
     while cap.grab():
         if i % every == 0:
@@ -32,46 +40,73 @@ def analyze_motion(video_path: str, start_offset: Optional[float], match_length:
             if not ok:
                 break
             h, w = frame.shape[:2]
-            small = cv2.resize(frame, (WORK_W, max(1, int(h * WORK_W / w))), interpolation=cv2.INTER_AREA)
-            g = cv2.GaussianBlur(small, (5, 5), 0)  # colour: a red robot on a gray floor is invisible in gray
-            frames.append(g)
-            times.append(i / fps)
+            small = cv2.GaussianBlur(cv2.resize(frame, (WORK_W, max(1, int(h * WORK_W / w))),
+                                                interpolation=cv2.INTER_AREA), (5, 5), 0)
+            gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+            if prev is None:
+                activity.append(0.0), shake.append(0.0), reliable.append(False)
+            else:
+                M, shift, good = _camera_motion(prev_gray, gray)
+                warped = cv2.warpAffine(prev, M, (small.shape[1], small.shape[0]), flags=cv2.INTER_LINEAR,
+                                        borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0))
+                valid = cv2.warpAffine(np.full(gray.shape, 255, np.uint8), M, (small.shape[1], small.shape[0]))
+                valid = cv2.erode(valid, kernel, iterations=3) > 0
+                mask = ((cv2.absdiff(small, warped).max(axis=2) > DIFF_THRESHOLD) & valid).astype(np.uint8)
+                mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+                activity.append(float(mask.sum() / max(1, valid.sum())))
+                shake.append(shift / small.shape[1])
+                reliable.append(good)
+                heat += cv2.resize(mask.astype(np.float32), (GRID_W, GRID_H), interpolation=cv2.INTER_AREA)
+            prev, prev_gray = small, gray
         i += 1
     cap.release()
-    if len(frames) < 10:
+    if len(activity) < 10:
         raise ValueError("Video is too short to analyze.")
 
-    stack = np.stack(frames)
-    pick = np.linspace(0, len(stack) - 1, min(41, len(stack))).astype(int)
-    background = np.median(stack[pick], axis=0).astype(np.uint8)
-
-    kernel = np.ones((3, 3), np.uint8)
-    heat = np.zeros((GRID_H, GRID_W), np.float64)
-    activity = []
-    for g in stack:
-        mask = (cv2.absdiff(g, background).max(axis=2) > DIFF_THRESHOLD).astype(np.uint8)
-        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
-        activity.append(float(mask.mean()))
-        heat += cv2.resize(mask.astype(np.float32), (GRID_W, GRID_H), interpolation=cv2.INTER_AREA)
     act = np.array(activity)
     step = every / fps
-    duration = len(frames) * step
-
-    # "Busy" is judged against this match's own typical level, so it works at any distance/lighting.
+    sh = np.array(shake)
     noise = float(np.percentile(act, 10))
     busy_ref = float(np.percentile(act, 90))
     quiet_level = noise + 0.2 * max(busy_ref - noise, 1e-6)
+    moved = float((sh > SHAKE_FRACTION).mean())
 
     result = {
-        "step_s": round(step, 3), "duration_s": round(duration, 1), "samples": len(frames),
+        "step_s": round(step, 3), "duration_s": round(len(act) * step, 1), "samples": len(act),
         "quiet_level": round(quiet_level, 5), "busy_level": round(busy_ref, 5),
         "heatmap": [[round(float(v), 4) for v in row] for row in (heat / max(heat.max(), 1e-9))],
         "heatmap_size": [GRID_W, GRID_H],
         "activity": [round(float(a), 5) for a in act],
+        "camera": {"moving_pct": round(moved, 3), "typical_shift_pct": round(float(np.median(sh)) * 100, 2),
+                   "tracked_pct": round(float(np.mean(reliable[1:])), 3),
+                   "steady": bool(moved < 0.15)},
     }
     if start_offset is not None:
         apply_start(result, start_offset, match_length)
     return result
+
+
+def _camera_motion(prev_gray, gray):
+    """Similarity transform taking the previous frame onto this one (2x3), the shift in pixels it
+    represents, and whether it was trustworthy. Falls back to 'camera didn't move'."""
+    import cv2
+    import numpy as np
+
+    identity = np.array([[1, 0, 0], [0, 1, 0]], np.float64)
+    pts = cv2.goodFeaturesToTrack(prev_gray, maxCorners=300, qualityLevel=0.01, minDistance=7)
+    if pts is None or len(pts) < 20:
+        return identity, 0.0, False
+    nxt, status, _ = cv2.calcOpticalFlowPyrLK(prev_gray, gray, pts, None, winSize=(21, 21), maxLevel=3)
+    keep = status.reshape(-1) == 1
+    if keep.sum() < 20:
+        return identity, 0.0, False
+    M, inliers = cv2.estimateAffinePartial2D(pts[keep], nxt[keep], method=cv2.RANSAC, ransacReprojThreshold=2.0)
+    if M is None or inliers is None or inliers.sum() < 15:
+        return identity, 0.0, False
+    h, w = gray.shape
+    corners = np.array([[0, 0], [w, 0], [0, h], [w, h]], np.float64)
+    moved = corners @ M[:, :2].T + M[:, 2] - corners  # how far the frame corners shift
+    return M, float(np.abs(moved).max()), True
 
 
 def apply_start(result: dict, start: float, match_length: float) -> dict:

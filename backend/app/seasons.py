@@ -53,6 +53,7 @@ class Season(BaseModel):
     # Default goal boxes for the automatic score detector (see Goal).
     default_goals: list[Goal] = Field(default_factory=list, max_length=4)
     # Model detections at or above this confidence are counted without a person checking.
+    ftcscout_season: Optional[int] = None  # FTCScout's year number for this game, to look up official results
     auto_accept_confidence: float = Field(default=0.8, ge=0, le=1)
 
     @model_validator(mode="after")

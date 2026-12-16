@@ -2,8 +2,9 @@
 
 Stages, each safe to skip when its inputs aren't available:
   1. check   - can the video be decoded? Convert odd phone formats if not.
-  2. timing  - find match start from the field sounds (fallback: when the field starts moving).
-  3. motion  - field activity: heatmap, quiet stretches (no training needed).
+  2. official - look the match up on FTCScout (alliances, partners, official scores).
+  3. timing  - match start from the field clock in the video, the buzzers in the audio and the official
+               start time (fallback: when things start moving); then field activity (heatmap, quiet stretches).
   4. scores  - livestream scoreboard (alliance totals), or the trained goal model, if installed.
   5. save    - results + tags, status "done". Anything that fails is recorded, never silent.
 
@@ -23,9 +24,11 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
 
-from . import media, motion, timing
+from datetime import timezone
+
+from . import clock, media, motion, official, timing
 from .db import engine, get_session
-from .models import Match, MatchAction
+from .models import Competition, Match, MatchAction, Team
 from .seasons import get_season
 
 router = APIRouter(prefix="/api")
@@ -125,6 +128,21 @@ def run_pipeline(match_id: int) -> dict:
     return result
 
 
+def _get_or_create_competition(session: Session, name: str) -> Competition:
+    comp = session.exec(select(Competition).where(Competition.name == name)).first()
+    if not comp:
+        comp = Competition(name=name)
+        session.add(comp)
+        session.commit()
+        session.refresh(comp)
+    return comp
+
+
+def comp_name(session: Session, match: Match) -> Optional[str]:
+    comp = session.get(Competition, match.competition_id) if match.competition_id else None
+    return comp.name if comp else None
+
+
 def _analyze(session: Session, match: Match, result: dict, progress: _Progress) -> None:
     season = get_season(match.season_key)
     if not season:
@@ -153,20 +171,61 @@ def _analyze(session: Session, match: Match, result: dict, progress: _Progress) 
     if match.camera_moved:
         warnings.append("The phone moved while recording, so position-based results are less reliable.")
 
-    # 2. timing: a person's setting always wins
-    progress.stage("finding match start")
+    # 2. which official match is this? (also gives a third estimate of the start time)
+    progress.stage("looking up the official result")
+    rec_start, rec_how = (match.recorded_at.replace(tzinfo=timezone.utc) if match.recorded_at and match.recorded_at.tzinfo is None
+                          else match.recorded_at), "phone app"
+    if rec_start is None:
+        rec_start, rec_how = media.recording_start(match.video_path, match.video_original_name, info["duration"])
+    team = session.get(Team, match.team_id)
+    off = official.lookup(team.number, match.match_label, season.ftcscout_season, rec_start, info["duration"],
+                          comp_name(session, match))
+    if rec_start:
+        off["recording_start"] = {"utc": rec_start.isoformat(), "from": rec_how}
+    result["official"] = off
+    warnings.extend(off.get("warnings", []))
+    if off["status"] == "found" and not match.competition_id:  # name the event for the user
+        comp = _get_or_create_competition(session, off["event"]["name"])
+        match.competition_id = comp.id
+        session.add(match)
+        session.commit()
+    if off["status"] == "found" and off["alliance"] != match.alliance:
+        warnings.append(f"You entered {match.alliance} alliance, but the official result has this team on {off['alliance']}: corrected.")
+        match.alliance = off["alliance"]
+        session.add(match)
+        session.commit()
+
+    # 3. timing. Several independent clues, best first; a person's setting always wins.
+    progress.stage("finding match start (reading the on-screen clock)")
     keep_manual = match.start_source == "manual" and match.start_offset is not None
-    timing_result: dict = {"method": "manual" if keep_manual else None}
+    timing_result: dict = {"method": "manual" if keep_manual else None, "estimates": []}
+    est = timing_result["estimates"]
     if not keep_manual:
+        periods = {p.key: p for p in season.periods}
+        auto_p, tele_p = periods.get("auto"), periods.get("teleop")
+        if clock.ocr_available() and auto_p and tele_p:
+            fit = clock.fit_clock(clock.read_clock(match.video_path), auto_p.end - auto_p.start,
+                                  tele_p.end - tele_p.start, tele_p.start)
+            if fit and fit["confidence"] >= 0.25:
+                est.append({"method": "clock", "start": fit["start"], "confidence": fit["confidence"], "detail": fit})
         audio = media.extract_audio(match.video_path)
-        if audio is None:
-            timing_result["audio"] = "no audio track (or no ffmpeg)"
-        elif season.sound_cues:
+        if audio is not None and len(season.sound_cues) >= 2:
             found = timing.timing_from_audio(audio, media.AUDIO_RATE, season.sound_cues)
             if found:
-                timing_result.update(method="audio", **found)
-            else:
-                timing_result["audio"] = "couldn't match the field sounds"
+                est.append({"method": "audio", "start": found["start"], "confidence": found["confidence"], "detail": found})
+        o_start = official.start_from_official(off, rec_start)
+        if o_start is not None and -5 < o_start < info["duration"]:
+            est.append({"method": "official", "start": o_start, "confidence": 0.5,
+                        "detail": {"note": "official start time minus the recording start, plus the usual scorekeeper lag"}})
+        if est:
+            best = est[0]  # list order is the priority order
+            timing_result.update(method=best["method"], start=best["start"], confidence=best["confidence"])
+            others = [e for e in est[1:] if abs(e["start"] - best["start"]) > 2.0]
+            if others:
+                warnings.append("Match-start estimates disagree: " + ", ".join(f"{e['method']} says {e['start']:.1f}s" for e in [best] + others)
+                                + ". Check the start.")
+            elif len(est) > 1:
+                timing_result["agreeing_methods"] = len(est)
     result["timing"] = timing_result
 
     # 3. field activity (needs a start only for the match-window numbers)
@@ -178,14 +237,20 @@ def _analyze(session: Session, match: Match, result: dict, progress: _Progress) 
         if guess is not None:
             start = guess
             timing_result.update(method="motion", start=guess, confidence=0.3)
-            warnings.append("Match start came from when the robots started moving, not from the field sounds. "
-                            "Check period boundaries.")
+            warnings.append("Match start came from when the robots started moving (no readable clock, field sounds or "
+                            "official match found). Check period boundaries.")
             motion.apply_start(activity, guess, season.match_length)
         else:
             warnings.append("Couldn't find the match start. Times are shown from the start of the video.")
-    elif timing_result["method"] == "audio" and timing_result.get("confidence", 1) < 0.6:
-        warnings.append("Match start rests on few matching field sounds: verify it.")
+    elif timing_result["method"] in ("audio", "official") and timing_result.get("agreeing_methods", 1) < 2:
+        warnings.append(f"Match start rests on one clue ({timing_result['method']}) with nothing to confirm it: verify it.")
     result["activity"] = activity
+    cam = activity.get("camera", {})
+    if not cam.get("steady", True):
+        warnings.append(f"The camera was moving in {cam['moving_pct']:.0%} of the video (handheld?): where-things-moved results are approximate.")
+    if match.camera_moved is None and cam:
+        match.camera_moved = not cam["steady"]
+        match.moved_seconds = round(cam["moving_pct"] * info["duration"], 1)
     if start is not None and not keep_manual:
         match.start_offset = start
         match.start_source = timing_result["method"]
@@ -196,6 +261,23 @@ def _analyze(session: Session, match: Match, result: dict, progress: _Progress) 
     # 4. scores
     progress.stage("detecting scores")
     result["scores"] = _detect_scores(session, match, season, start, info, warnings)
+    _reconcile(result, warnings)
+
+
+def _reconcile(result: dict, warnings: list) -> None:
+    """Check what the video says against the official result, and say so either way."""
+    off, scores = result.get("official") or {}, result.get("scores") or {}
+    if off.get("status") != "found" or not off.get("scores"):
+        return
+    if scores.get("source") == "scoreboard":
+        checks = {}
+        for side in ("red", "blue"):
+            seen, truth = scores["alliance_scores"][side].get("final"), off["scores"][side]["totalPoints"]
+            checks[side] = {"video": seen, "official": truth, "match": seen == truth}
+        scores["vs_official"] = checks
+        if not all(c["match"] for c in checks.values()):
+            warnings.append("Final scores read from the video differ from the official scores (on-screen scores can include "
+                            "penalties added later, or be misread).")
 
 
 def _detect_scores(session: Session, match: Match, season, start: Optional[float], info: dict, warnings: list) -> dict:

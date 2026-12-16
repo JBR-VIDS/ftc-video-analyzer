@@ -84,12 +84,11 @@
     }
   ],
   "sound_cues": [
-    0,
     30,
-    38,
-    128,
+    38.9,
     158
   ],
   "default_goals": [],
-  "auto_accept_confidence": 0.8
+  "auto_accept_confidence": 0.8,
+  "ftcscout_season": 2026
 }
