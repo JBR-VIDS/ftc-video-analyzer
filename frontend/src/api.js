@@ -44,6 +44,9 @@ export const api = {
   confirmAllAuto: (matchId) => request('POST', `/api/matches/${matchId}/auto/confirm-all`),
   rejectPendingAuto: (matchId) => request('DELETE', `/api/matches/${matchId}/auto/pending`),
 
+  analysis: (matchId) => request('GET', `/api/matches/${matchId}/analysis`),
+  analyze: (matchId) => request('POST', `/api/matches/${matchId}/analyze`),
+
   pairing: () => request('GET', '/api/phone/pairing'),
   resetPairing: () => request('POST', '/api/phone/pairing/reset'),
 

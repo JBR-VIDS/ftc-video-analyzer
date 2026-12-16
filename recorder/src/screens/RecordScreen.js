@@ -14,6 +14,9 @@ const MOVING_RAD_PER_S = 0.15 // about 9 degrees per second of rotation
 const IGNORE_FIRST_S = 2 // pressing Record shakes the phone a little
 const MOVED_FLAG_S = 1 // more than this much movement marks the video as "moved"
 const MAX_MINUTES = 10
+// A match is ~2:38. Stopping by itself means nobody has to be back at the phone right at the buzzer;
+// the laptop finds the real start and end from the field sounds.
+const AUTO_STOP_S = 4 * 60
 
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
@@ -78,6 +81,10 @@ export default function RecordScreen({ details, onSaved, onCancel }) {
     const t = setInterval(() => setElapsed((Date.now() - rec.current.startedAt) / 1000), 250)
     return () => clearInterval(t)
   }, [recording])
+
+  useEffect(() => {
+    if (recording && elapsed >= AUTO_STOP_S && rec.current.active) stop()
+  }, [recording, elapsed])
 
   async function start() {
     if (!camRef.current || !ready) return
@@ -169,12 +176,12 @@ export default function RecordScreen({ details, onSaved, onCancel }) {
 
       {!recording && !saving && (
         <Text style={styles.hint} pointerEvents="none">
-          Tripod · whole field inside the corners · don't zoom · start before the match
+          Tripod · whole field inside the corners · don't zoom · start before the match · stops by itself at 4:00
         </Text>
       )}
 
       <View style={styles.side}>
-        {recording && <Text style={styles.timer}>● {fmt(elapsed)}</Text>}
+        {recording && <Text style={styles.timer}>● {fmt(elapsed)} / {fmt(AUTO_STOP_S)}</Text>}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={recording ? 'Stop recording' : 'Start recording'}
