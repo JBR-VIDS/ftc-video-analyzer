@@ -16,7 +16,7 @@ if not (DIST / "index.html").exists():
 hidden = (
     collect_submodules("uvicorn")
     + collect_submodules("app")
-    + ["multipart", "python_multipart", "sqlalchemy.dialects.sqlite", "imageio_ffmpeg", "rapidocr_onnxruntime"]
+    + ["multipart", "python_multipart", "sqlalchemy.dialects.sqlite", "imageio_ffmpeg"] + collect_submodules("rapidocr_onnxruntime")
 )
 
 a = Analysis(
