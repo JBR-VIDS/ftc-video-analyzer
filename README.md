@@ -306,7 +306,9 @@ frontend/
 - Browser seeking is accurate to about a frame, not guaranteed frame-exact.
 - One robot per Match row. Analyzing all 4 robots means 4 rows sharing a video (upload it once per row for now).
 - No user accounts: it's a single-user local app. Accounts come in Stage 5, when other teams use a hosted version.
-- Automatic score counting from phone video needs a trained model (see above).
+- **Scores from phone video:** if the field scoreboard is in frame, the app reads the live red/blue totals off it (alliance level, never per robot). On the real test clips it read correct values (e.g. 36/26, 56, 46) but only while the screen was in view, so it often misses the final total; the official FTCScout result is the number to trust. Per-robot scoring and made/missed need a trained model (see above).
+- Tuned on three recordings from one phone at one event. Other phones/venues may need the timing constants adjusted.
+- The Android recorder bundles cleanly (`expo export`) but has not been run on a device in this environment.
 
 ## Roadmap to automatic analysis
 

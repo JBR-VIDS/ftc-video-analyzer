@@ -249,11 +249,13 @@ def _analyze(session: Session, match: Match, result: dict, progress: _Progress) 
     keep_manual = match.start_source == "manual" and match.start_offset is not None
     timing_result: dict = {"method": "manual" if keep_manual else None, "estimates": []}
     est = timing_result["estimates"]
+    screen = None  # clock + scoreboard-bar readings from the phone video
     if not keep_manual:
         periods = {p.key: p for p in season.periods}
         auto_p, tele_p = periods.get("auto"), periods.get("teleop")
         if clock.ocr_available() and auto_p and tele_p:
-            fit = clock.fit_clock(clock.read_clock(match.video_path), auto_p.end - auto_p.start,
+            screen = clock.read_screen(match.video_path)
+            fit = clock.fit_clock(screen["clock"], auto_p.end - auto_p.start,
                                   tele_p.end - tele_p.start, tele_p.start)
             if fit and fit["confidence"] >= 0.25:
                 est.append({"method": "clock", "start": fit["start"], "confidence": fit["confidence"], "detail": fit})
@@ -309,7 +311,7 @@ def _analyze(session: Session, match: Match, result: dict, progress: _Progress) 
 
     # 4. scores
     progress.stage("detecting scores")
-    result["scores"] = _detect_scores(session, match, season, start, info, warnings)
+    result["scores"] = _detect_scores(session, match, season, start, info, warnings, screen)
     _reconcile(result, warnings)
     _finish_metrics(session, match, season, result)
     session.add(match)
@@ -320,6 +322,18 @@ def _reconcile(result: dict, warnings: list) -> None:
     """Check what the video says against the official result, and say so either way."""
     off, scores = result.get("official") or {}, result.get("scores") or {}
     if off.get("status") != "found" or not off.get("scores"):
+        return
+    if scores.get("source") == "scorebar":
+        checks = {}
+        for side in ("red", "blue"):
+            seen, truth = scores["alliance_scores"][side].get("final"), off["scores"][side]["totalPoints"]
+            checks[side] = {"video": seen, "official": truth, "match": seen == truth,
+                            "close": seen is not None and truth is not None and 0 <= truth - seen <= 25}
+            sc = off["scores"][side]
+            ae = scores["alliance_scores"][side].get("at_auto_end")
+            if ae is not None and sc.get("autoPoints") is not None:
+                checks[side]["auto_video"], checks[side]["auto_official"] = ae, sc["autoPoints"]
+        scores["vs_official"] = checks
         return
     if scores.get("source") == "scoreboard":
         checks = {}
@@ -332,7 +346,8 @@ def _reconcile(result: dict, warnings: list) -> None:
                             "penalties added later, or be misread).")
 
 
-def _detect_scores(session: Session, match: Match, season, start: Optional[float], info: dict, warnings: list) -> dict:
+def _detect_scores(session: Session, match: Match, season, start: Optional[float], info: dict, warnings: list,
+                   screen: Optional[dict] = None) -> dict:
     from . import detect, scoreboard
 
     # Livestream recordings carry the official score on screen: read it (alliance totals).
@@ -349,6 +364,17 @@ def _detect_scores(session: Session, match: Match, season, start: Optional[float
                     "note": "Alliance totals read from the on-screen scoreboard. They aren't credited to one robot."}
     except Exception as exc:
         warnings.append(f"Scoreboard reading failed: {exc}")
+
+    # Phone footage that shows the field scoreboard: read the live alliance scores off it.
+    if screen and screen.get("bar"):
+        from . import scorebar
+        summary = scorebar.summarize(screen["bar"], start)
+        if summary["red"]["last"] is not None or summary["blue"]["last"] is not None:
+            return {"source": "scorebar", "summary": summary,
+                    "alliance_scores": {s: {"final": summary[s]["last"], "at_auto_end": summary[s].get("at_auto_end")}
+                                        for s in ("red", "blue")},
+                    "note": "Alliance scores read off the field scoreboard in the video. Not credited to one robot, and "
+                            "the last on-screen reading can be a few points short of the final if the screen wasn't in view."}
 
     # Phone footage: the trained goal model, if there is one.
     try:

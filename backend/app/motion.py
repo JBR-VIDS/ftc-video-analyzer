@@ -21,6 +21,26 @@ DIFF_THRESHOLD = 40        # colour levels a pixel must change (after undoing ca
 SHAKE_FRACTION = 0.006     # camera shift per step, as a fraction of frame width, that counts as "moving"
 
 
+MIN_FIELD_FRACTION = 0.10  # smaller than this and we don't trust the mask
+
+
+def field_mask(small):
+    """1 where the playing mat (and what's on it) is, same size as `small` (BGR). None if no mat was found."""
+    import cv2
+    import numpy as np
+
+    hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
+    mat = ((hsv[..., 1] < 38) & (hsv[..., 2] > 150)).astype(np.uint8)
+    mat = cv2.morphologyEx(mat, cv2.MORPH_OPEN, np.ones((7, 7), np.uint8))
+    mat = cv2.morphologyEx(mat, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (31, 31)))  # robots, balls
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(mat)
+    if n < 2:
+        return None
+    biggest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    mask = cv2.dilate((labels == biggest).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (21, 21)))
+    return mask if mask.mean() >= MIN_FIELD_FRACTION else None
+
+
 def analyze_motion(video_path: str, start_offset: Optional[float], match_length: float,
                    fps_hint: Optional[float] = None) -> dict:
     import cv2
@@ -31,7 +51,7 @@ def analyze_motion(video_path: str, start_offset: Optional[float], match_length:
     every = max(1, int(round(fps / SAMPLE_FPS)))
     kernel = np.ones((3, 3), np.uint8)
     heat = np.zeros((GRID_H, GRID_W), np.float64)
-    activity, shake, reliable = [], [], []
+    activity, shake, reliable, field_share = [], [], [], []
     prev = prev_gray = None
     i = 0
     while cap.grab():
@@ -51,6 +71,10 @@ def analyze_motion(video_path: str, start_offset: Optional[float], match_length:
                                         borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0))
                 valid = cv2.warpAffine(np.full(gray.shape, 255, np.uint8), M, (small.shape[1], small.shape[0]))
                 valid = cv2.erode(valid, kernel, iterations=3) > 0
+                fm = field_mask(small)
+                field_share.append(float(fm.mean()) if fm is not None else 0.0)
+                if fm is not None:
+                    valid = valid & (fm > 0)
                 mask = ((cv2.absdiff(small, warped).max(axis=2) > DIFF_THRESHOLD) & valid).astype(np.uint8)
                 mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
                 activity.append(float(mask.sum() / max(1, valid.sum())))
@@ -80,6 +104,9 @@ def analyze_motion(video_path: str, start_offset: Optional[float], match_length:
         "camera": {"moving_pct": round(moved, 3), "typical_shift_pct": round(float(np.median(sh)) * 100, 2),
                    "tracked_pct": round(float(np.mean(reliable[1:])), 3),
                    "steady": bool(moved < 0.15)},
+        "field": {"found_pct": round(float(np.mean([x > 0 for x in field_share])) if field_share else 0.0, 2),
+                  "typical_area_pct": round(float(np.median([x for x in field_share if x > 0])) * 100, 1)
+                  if any(x > 0 for x in field_share) else None},
     }
     if start_offset is not None:
         apply_start(result, start_offset, match_length)

@@ -129,3 +129,29 @@ def test_phone_upload_triggers_analysis(client, tmp_path):
         r = client.post("/api/phone/upload", data={"capture_id": uuid.uuid4().hex, "team_number": "4242",
                         "match_label": "Q2", "alliance": "blue"}, files={"file": ("a.mp4", f, "video/mp4")})
     assert r.status_code == 201 and r.json()["analysis_status"] == "queued"
+
+
+def test_activity_counts_only_the_field_not_spectators(tmp_path):
+    """A bright mat in the lower part of the frame; a robot drives on it, a 'spectator' keeps moving above it."""
+    import numpy as np
+
+    from app import motion
+
+    path = tmp_path / "f.mp4"
+    wr = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 15, (320, 180))
+    for i in range(150):
+        t = i / 15
+        f = np.full((180, 320, 3), (60, 90, 120), np.uint8)       # brown wood / crowd area
+        cv2.rectangle(f, (0, 70), (319, 179), (225, 225, 225), -1)  # the mat
+        x = int(20 + 14 * (t % 8))
+        cv2.rectangle(f, (int(10 + 30 * abs(np.sin(t * 2))) * 8 % 280, 5), (int(10 + 30 * abs(np.sin(t * 2))) * 8 % 280 + 22, 45),
+                      (20, 20, 200), -1)                            # spectator waving about, off the field
+        if t > 5:  # robot only moves from 5 s
+            cv2.rectangle(f, (x, 110), (x + 24, 140), (30, 30, 30), -1)
+        wr.write(f)
+    wr.release()
+    r = motion.analyze_motion(str(path), 5.0, 5.0)
+    assert r["field"]["found_pct"] > 0.9
+    pre = sum(r["activity"][1:20]) / 19      # first ~4 s: only the spectator moves
+    during = sum(r["activity"][40:140]) / 100
+    assert pre < 0.002 and during > 10 * (pre + 1e-4)

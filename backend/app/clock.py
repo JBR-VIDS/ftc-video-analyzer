@@ -106,6 +106,41 @@ def read_clock(video_path: str) -> list[tuple[float, int]]:
     return samples
 
 
+def read_screen(video_path: str, with_bar: bool = True) -> dict:
+    """One pass over the video that reads the clock AND the score bar under it.
+    Returns {"clock": [(t, seconds)], "bar": [{t, red, blue, red_teams, blue_teams}]}."""
+    import cv2
+
+    from . import scorebar
+
+    engine = _engine()
+    cap = cv2.VideoCapture(str(video_path))
+    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    every = max(1, int(round(fps / SAMPLE_HZ)))
+    clock_samples, bar_samples, hint, i = [], [], None, 0
+    while cap.grab():
+        if i % every == 0:
+            ok, frame = cap.retrieve()
+            if not ok:
+                break
+            h, w = frame.shape[:2]
+            scale = w / WORK_W
+            small = cv2.resize(frame, (WORK_W, int(h * WORK_W / w)), interpolation=cv2.INTER_AREA)
+            value, box = _find_clock(small, engine, hint)
+            hint = box
+            if value is not None:
+                t = round(i / fps, 2)
+                clock_samples.append((t, value))
+                if with_bar:
+                    full_box = tuple(v * scale for v in box)
+                    reading = scorebar.read_bar(frame, full_box, engine)
+                    if reading:
+                        bar_samples.append({"t": t, **reading})
+        i += 1
+    cap.release()
+    return {"clock": clock_samples, "bar": bar_samples}
+
+
 def fit_clock(samples: list[tuple[float, int]], auto_s: float = 30, teleop_s: float = 120,
               teleop_start: float = 38) -> Optional[dict]:
     """Match start (in video seconds) from clock readings. Pure function: easy to test.

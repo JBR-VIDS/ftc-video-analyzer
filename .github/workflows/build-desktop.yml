@@ -70,6 +70,36 @@ jobs:
         working-directory: desktop
         run: pyinstaller ftc_analyzer.spec --noconfirm
 
+      # Run the packaged app's own checks (server, ffmpeg, OCR, video analysis): proves the bundle really works.
+      - name: Self-test the packaged app (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: desktop
+        run: |
+          $p = Start-Process -FilePath "dist\FTC Video Analyzer\FTC Video Analyzer.exe" -ArgumentList "--selftest","--selftest-out","$PWD\selftest.json" -Wait -PassThru
+          if (Test-Path selftest.json) { Get-Content selftest.json } else { Write-Host "no selftest output" }
+          if ($p.ExitCode -ne 0) { throw "Self-test failed (exit code $($p.ExitCode))" }
+
+      - name: Self-test the packaged app (Linux)
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: |
+          set +e
+          "dist/FTC Video Analyzer/FTC Video Analyzer" --selftest --selftest-out "$PWD/selftest.json"
+          code=$?
+          cat selftest.json || true
+          exit $code
+
+      - name: Self-test the packaged app (macOS)
+        if: runner.os == 'macOS'
+        working-directory: desktop
+        run: |
+          set +e
+          "dist/FTC Video Analyzer.app/Contents/MacOS/FTC Video Analyzer" --selftest --selftest-out "$PWD/selftest.json"
+          code=$?
+          cat selftest.json || true
+          exit $code
+
       # ---------- Windows: installer + portable zip ----------
       - name: Build Windows installer
         if: runner.os == 'Windows'
