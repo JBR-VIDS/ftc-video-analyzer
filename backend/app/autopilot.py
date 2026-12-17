@@ -16,6 +16,7 @@ import json
 import os
 import queue
 import threading
+import time
 import traceback
 from datetime import datetime, timezone
 from pathlib import Path
@@ -85,11 +86,36 @@ def _loop() -> None:
 
 # ---------- the pipeline ----------
 
+LIVE: dict[int, dict] = {}  # match id -> what the analyzer is doing right now (in memory; the UI polls it)
+
+
 class _Progress:
     def __init__(self, match_id: int):
         self.match_id = match_id
+        LIVE[match_id] = {"stage": "starting", "progress": 0.0, "clock": None, "red": None, "blue": None,
+                          "video_t": 0.0, "log": [], "updated": time.time()}
+
+    def live(self, **kw) -> None:
+        d = LIVE.setdefault(self.match_id, {"log": []})
+        d.update(kw, updated=time.time())
+
+    def sample(self, s: dict) -> None:
+        """Called for every second of video the clock/scoreboard reader looks at."""
+        bar = s.get("bar") or {}
+        upd = {"video_t": s["t"]}
+        if s.get("progress") is not None:
+            upd["progress"] = round(min(1.0, s["progress"]), 3)
+        if s.get("clock") is not None:
+            upd["clock"] = s["clock"]
+        for side in ("red", "blue"):
+            if bar.get(side) is not None:
+                upd[side] = bar[side]
+        self.live(**upd)
 
     def stage(self, name: str) -> None:
+        d = LIVE.setdefault(self.match_id, {"log": []})
+        d.setdefault("log", []).append(name)
+        d.update(stage=name, updated=time.time())
         with Session(engine) as session:
             m = session.get(Match, self.match_id)
             m.analysis_stage = name
@@ -254,7 +280,7 @@ def _analyze(session: Session, match: Match, result: dict, progress: _Progress) 
         periods = {p.key: p for p in season.periods}
         auto_p, tele_p = periods.get("auto"), periods.get("teleop")
         if clock.ocr_available() and auto_p and tele_p:
-            screen = clock.read_screen(match.video_path)
+            screen = clock.read_screen(match.video_path, on_sample=progress.sample)
             fit = clock.fit_clock(screen["clock"], auto_p.end - auto_p.start,
                                   tele_p.end - tele_p.start, tele_p.start)
             if fit and fit["confidence"] >= 0.25:
@@ -423,6 +449,16 @@ def _detect_scores(session: Session, match: Match, season, start: Optional[float
 
 
 # ---------- routes ----------
+
+@router.get("/matches/{match_id}/live")
+def live_view(match_id: int, session: Session = Depends(get_session)):
+    """What the analyzer is looking at right now: stage, % of video read, the clock and scores it just saw."""
+    match = session.get(Match, match_id)
+    if not match:
+        raise HTTPException(404, "Match not found")
+    live = dict(LIVE.get(match_id) or {})
+    return {"status": match.analysis_status, "live": live or None}
+
 
 @router.get("/matches/{match_id}/analysis")
 def read_analysis(match_id: int, session: Session = Depends(get_session)):

@@ -3,6 +3,34 @@ import { api } from '../api.js'
 import { fmtTime } from '../util.js'
 import { Warnings } from './common.jsx'
 
+const mmss = (s) => (s == null ? '–:––' : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`)
+
+// Updates every second while the analyzer works: the clock and scores it is reading right now.
+function LiveView({ matchId, fallbackStage }) {
+  const [d, setD] = useState(null)
+  useEffect(() => {
+    let stop = false, timer
+    const tick = async () => {
+      try { const r = await api.live(matchId); if (!stop) setD(r.live) } catch { /* keep last */ }
+      if (!stop) timer = setTimeout(tick, 1000)
+    }
+    tick()
+    return () => { stop = true; clearTimeout(timer) }
+  }, [matchId])
+  const pct = Math.round((d?.progress || 0) * 100)
+  return (
+    <div className="live" role="status" aria-live="polite">
+      <div className="live-board">
+        <div className="live-side live-red"><span>RED</span><b>{d?.red ?? '–'}</b></div>
+        <div className="live-clock"><b>{mmss(d?.clock)}</b><span>field clock</span></div>
+        <div className="live-side live-blue"><span>BLUE</span><b>{d?.blue ?? '–'}</b></div>
+      </div>
+      <div className="live-bar"><div style={{ width: `${pct}%` }} /></div>
+      <div className="muted">{d?.stage || fallbackStage || 'Working'} · video {mmss(d?.video_t)} · {pct}% read</div>
+    </div>
+  )
+}
+
 const METHOD = {
   manual: 'set by a person',
   clock: 'read from the field clock in the video',
@@ -47,7 +75,7 @@ export default function AnalysisPanel({ matchId, onChange, matchLength = 158 }) 
       </div>
       {!a.status && <div className="muted">Not analyzed yet: it starts by itself once a video is uploaded.</div>}
       {(a.status === 'queued' || a.status === 'running') && (
-        <div className="muted">⏳ {a.status === 'queued' ? 'Waiting in line…' : `Working: ${a.stage}…`}</div>
+        a.status === 'queued' ? <div className="muted">⏳ Waiting in line…</div> : <LiveView matchId={matchId} fallbackStage={a.stage} />
       )}
       {a.status === 'failed' && <div className="alert error"><span className="alert-icon">✕</span><div>Analysis failed: {a.error}</div></div>}
       {a.status === 'done' && r && (

@@ -17,3 +17,11 @@ def test_summary_shifts_to_match_time_and_reads_auto_end():
     assert scorebar.summarize([{"t": 50, "red": 9, "blue": None}, {"t": 51, "red": 9, "blue": None}], 0.0)["red"]["at_auto_end"] is None
     assert s["red"]["events"][0]["points"] == 16
     assert s["red_teams"] == [11503]
+
+
+def test_live_view_reports_what_the_reader_just_saw():
+    from app import autopilot
+    p = autopilot._Progress(987654)
+    p.sample({"t": 12.0, "progress": 0.25, "clock": 138, "bar": {"red": 36, "blue": 26}})
+    live = autopilot.LIVE[987654]
+    assert live["clock"] == 138 and live["red"] == 36 and live["blue"] == 26 and live["progress"] == 0.25

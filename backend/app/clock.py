@@ -106,7 +106,7 @@ def read_clock(video_path: str) -> list[tuple[float, int]]:
     return samples
 
 
-def read_screen(video_path: str, with_bar: bool = True) -> dict:
+def read_screen(video_path: str, with_bar: bool = True, on_sample=None) -> dict:
     """One pass over the video that reads the clock AND the score bar under it.
     Returns {"clock": [(t, seconds)], "bar": [{t, red, blue, red_teams, blue_teams}]}."""
     import cv2
@@ -116,6 +116,7 @@ def read_screen(video_path: str, with_bar: bool = True) -> dict:
     engine = _engine()
     cap = cv2.VideoCapture(str(video_path))
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    total = cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0
     every = max(1, int(round(fps / SAMPLE_HZ)))
     clock_samples, bar_samples, hint, i = [], [], None, 0
     while cap.grab():
@@ -136,6 +137,9 @@ def read_screen(video_path: str, with_bar: bool = True) -> dict:
                     reading = scorebar.read_bar(frame, full_box, engine)
                     if reading:
                         bar_samples.append({"t": t, **reading})
+            if on_sample:
+                on_sample({"t": round(i / fps, 1), "progress": (i / total) if total else None,
+                           "clock": value, "bar": bar_samples[-1] if bar_samples else None})
         i += 1
     cap.release()
     return {"clock": clock_samples, "bar": bar_samples}

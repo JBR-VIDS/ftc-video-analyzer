@@ -248,3 +248,15 @@ ol.steps-list { margin: 0; padding-left: 18px; display: grid; gap: 14px; }
 .dropzone.over { border-color: var(--accent); background: rgba(51, 140, 237, 0.08); }
 .tile-btn { text-align: left; cursor: pointer; font: inherit; color: inherit; }
 .tile-btn:hover, .tile-btn.active { border-color: var(--accent); }
+
+.live { padding: 12px 0; }
+.live-board { display: flex; align-items: stretch; gap: 8px; margin-bottom: 10px; }
+.live-side { flex: 1; border-radius: 10px; padding: 10px 14px; display: flex; flex-direction: column; align-items: center; color: #fff; }
+.live-side span { font-size: 12px; letter-spacing: .1em; opacity: .85; }
+.live-side b { font-size: 40px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.live-red { background: #c2410c; } .live-blue { background: #0e7490; }
+.live-clock { flex: 1; border-radius: 10px; background: #1b1f26; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.live-clock b { font-size: 34px; font-variant-numeric: tabular-nums; }
+.live-clock span { font-size: 11px; opacity: .6; }
+.live-bar { height: 8px; border-radius: 4px; background: #2a2f38; overflow: hidden; margin-bottom: 6px; }
+.live-bar > div { height: 100%; background: #22c55e; transition: width .9s linear; }
