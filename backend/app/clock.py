@@ -128,15 +128,17 @@ def read_screen(video_path: str, with_bar: bool = True, on_sample=None) -> dict:
             scale = w / WORK_W
             small = cv2.resize(frame, (WORK_W, int(h * WORK_W / w)), interpolation=cv2.INTER_AREA)
             value, box = _find_clock(small, engine, hint)
-            hint = box
+            t = round(i / fps, 2)
             if value is not None:
-                t = round(i / fps, 2)
+                hint = box
                 clock_samples.append((t, value))
-                if with_bar:
-                    full_box = tuple(v * scale for v in box)
-                    reading = scorebar.read_bar(frame, full_box, engine)
-                    if reading:
-                        bar_samples.append({"t": t, **reading})
+            # The scoreboard is often readable when the clock isn't (cut off at the top of the frame, motion blur),
+            # and the phone rarely moves far in a second: fall back to where the clock last was.
+            bar_box = box if value is not None else hint
+            if with_bar and bar_box is not None:
+                reading = scorebar.read_bar(frame, tuple(v * scale for v in bar_box), engine)
+                if reading:
+                    bar_samples.append({"t": t, **reading})
             if on_sample:
                 on_sample({"t": round(i / fps, 1), "progress": (i / total) if total else None,
                            "clock": value, "bar": bar_samples[-1] if bar_samples else None})
