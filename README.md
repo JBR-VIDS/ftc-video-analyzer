@@ -299,6 +299,10 @@ frontend/
 - Only analyze footage you have permission to use.
 - To use PostgreSQL later, set the `DATABASE_URL` environment variable. Before real users depend on it, add Alembic migrations (right now tables are created automatically, and changing a model means deleting `data/app.db`).
 
+## Recoil 16311 tab
+
+The **Recoil 16311** tab compiles the whole BIOBUZZ season for the team: record, average and best scores, auto/TeleOp/endgame breakdown, trend chart, per-event stats (rank, OPR), alliance partners and opponents, and a row for every played match with its official numbers. Matches that have a recording also show what the video analysis found (live score at the end of auto and at the buzzer). **Download all data (CSV)** exports the lot. Official data covers every match, but video analysis only exists for matches you've uploaded; the tab lists which matches still have no recording.
+
 ## Claude key and live analysis
 
 - **Claude API key (optional).** Paste it in Settings. The scoreboard is still read by OCR on your laptop; with a key, two small crops of the scoreboard screen (end of auto and the last reading, never whole frames or people) are also sent to Claude, and any disagreement becomes a warning on the match. The key is stored only in the app's local settings file and is never sent back to the browser. It needs internet at the laptop and costs a few cents per match at most.

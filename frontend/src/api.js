@@ -51,6 +51,8 @@ export const api = {
   saveSettings: (data) => request('PUT', '/api/settings', data),
   overview: (team) => request('GET', team ? `/api/season/overview?team=${team}` : '/api/season/overview'),
   live: (matchId) => request('GET', `/api/matches/${matchId}/live`),
+  recoil: () => request('GET', '/api/recoil'),
+  recoilCsvUrl: () => '/api/recoil.csv',
   queue: () => request('GET', '/api/analysis/queue'),
   rerunAll: () => request('POST', '/api/analysis/rerun-all'),
   inboxUpload: async (files) => {

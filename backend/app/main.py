@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import autopilot, detect, inbox, live, phone, scoreboard
+from . import autopilot, detect, inbox, live, phone, recoil, scoreboard
 from .api import router
 from .db import init_db
 from .seasons import load_seasons
@@ -51,6 +51,7 @@ app.include_router(scoreboard.router)
 app.include_router(autopilot.router)
 app.include_router(inbox.router)
 app.include_router(live.router)
+app.include_router(recoil.router)
 
 
 @app.get("/api/health")

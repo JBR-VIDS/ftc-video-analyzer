@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { api } from './api.js'
 import Dashboard from './pages/Dashboard.jsx'
+import Recoil from './pages/Recoil.jsx'
 import Season from './pages/Season.jsx'
 import Settings from './pages/Settings.jsx'
 import NewMatch from './pages/NewMatch.jsx'
@@ -23,6 +24,7 @@ function Sidebar() {
         <div className="brand-name">FTC Video Analyzer<span>Match analytics</span></div>
       </div>
       <NavLink to="/" end className="nav-link">Season</NavLink>
+      <NavLink to="/recoil" className="nav-link">Recoil 16311</NavLink>
       <NavLink to="/matches" end className="nav-link">Matches</NavLink>
       <NavLink to="/phone" className="nav-link">Phone recorder</NavLink>
       <NavLink to="/settings" className="nav-link">Settings</NavLink>
@@ -50,6 +52,7 @@ export default function App() {
       <main className="main">
         <Routes>
           <Route path="/" element={<Season />} />
+          <Route path="/recoil" element={<Recoil />} />
           <Route path="/matches" element={<Dashboard />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/matches/new" element={<NewMatch />} />
