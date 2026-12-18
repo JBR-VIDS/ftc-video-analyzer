@@ -354,7 +354,7 @@ def _reconcile(result: dict, warnings: list) -> None:
         for side in ("red", "blue"):
             seen, truth = scores["alliance_scores"][side].get("final"), off["scores"][side]["totalPoints"]
             checks[side] = {"video": seen, "official": truth, "match": seen == truth,
-                            "close": seen is not None and truth is not None and 0 <= truth - seen <= 25}
+                            "consistent": seen is not None and truth is not None and seen <= truth}
             sc = off["scores"][side]
             ae = scores["alliance_scores"][side].get("at_auto_end")
             if ae is not None and sc.get("autoPoints") is not None:
@@ -400,7 +400,7 @@ def _detect_scores(session: Session, match: Match, season, start: Optional[float
                     "alliance_scores": {s: {"final": summary[s]["last"], "at_auto_end": summary[s].get("at_auto_end")}
                                         for s in ("red", "blue")},
                     "note": "Alliance scores read off the field scoreboard in the video. Not credited to one robot, and "
-                            "the last on-screen reading can be a few points short of the final if the screen wasn't in view."}
+                            "this is the live score at the buzzer, so it is normally BELOW the official total, which adds end-of-match scoring and penalties."}
 
     # Phone footage: the trained goal model, if there is one.
     try:

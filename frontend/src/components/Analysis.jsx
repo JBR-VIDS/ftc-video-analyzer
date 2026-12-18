@@ -149,6 +149,22 @@ function Scores({ s }) {
   if (s.source === 'model') {
     return <>{s.accepted} counted automatically{s.suggested_only > 0 && <span className="muted"> · {s.suggested_only} low-confidence suggestion(s) not counted</span>}</>
   }
+  if (s.source === 'scorebar') {
+    const f = s.alliance_scores, v = s.vs_official || {}
+    const ev = (side) => (s.summary?.[side]?.events || []).map((e) => `+${e.points} @ ${mmss(Math.max(0, e.t))}`).join(', ')
+    return (
+      <div>
+        <div>Live score at the buzzer, read off the field scoreboard:{' '}
+          <b style={{ color: '#c2410c' }}>Red {f.red.final ?? '?'}</b> · <b style={{ color: '#0e7490' }}>Blue {f.blue.final ?? '?'}</b></div>
+        <div className="muted small">
+          End of auto: Red {f.red.at_auto_end ?? '?'} · Blue {f.blue.at_auto_end ?? '?'}
+          {v.red && <> · Official total: Red {v.red.official} · Blue {v.blue.official} (adds end-of-match scoring and penalties)</>}
+        </div>
+        {(ev('red') || ev('blue')) && <div className="muted small">Red scoring: {ev('red') || '–'}<br />Blue scoring: {ev('blue') || '–'}</div>}
+        <div className="muted small">{s.note}</div>
+      </div>
+    )
+  }
   if (s.source === 'scoreboard') {
     const f = s.alliance_scores
     return <>Final alliance scores read from the stream: <b style={{ color: 'var(--red, #e24d4d)' }}>Red {f.red.final ?? '?'}</b> · <b style={{ color: 'var(--accent)' }}>Blue {f.blue.final ?? '?'}</b>

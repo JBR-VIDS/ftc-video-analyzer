@@ -25,3 +25,8 @@ def test_live_view_reports_what_the_reader_just_saw():
     p.sample({"t": 12.0, "progress": 0.25, "clock": 138, "bar": {"red": 36, "blue": 26}})
     live = autopilot.LIVE[987654]
     assert live["clock"] == 138 and live["red"] == 36 and live["blue"] == 26 and live["progress"] == 0.25
+
+
+def test_impossible_jump_is_ignored():
+    tl = scorebar.clean_timeline([(1, 93), (2, 93), (3, 193), (4, 193), (5, 193), (6, 113), (7, 113)])
+    assert [v for _, v in tl] == [93, 113]

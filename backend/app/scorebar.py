@@ -13,6 +13,7 @@ from typing import Optional
 BAR_BELOW = (0.05, 2.4)   # bar = this many clock-box heights below the clock box...
 BAR_SIDE = 2.2            # ...and this many clock-box widths to each side
 MIN_CONF = 0.5
+MAX_JUMP = 60  # no single scoring event adds this much; a bigger jump is a misread (e.g. 93 -> 193)
 
 
 def _side_of(frame, box) -> Optional[str]:
@@ -101,7 +102,7 @@ def clean_timeline(samples: list[tuple[float, Optional[int]]], confirm: int = 2)
                 current = v
                 out.append((t, v))
             continue
-        if v > current:
+        if current < v <= current + MAX_JUMP:
             if run_v == v:
                 run_n += 1
             else:
