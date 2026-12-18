@@ -375,7 +375,7 @@ def _reconcile(result: dict, warnings: list) -> None:
 def _vision_check(match: Match, screen: dict, summary: dict, start: Optional[float], warnings: list) -> Optional[list]:
     """If an Anthropic key is saved, have Claude read the scoreboard at two moments (end of auto, the last reading)
     and compare with OCR. Only small crops of the screen are sent."""
-    from . import vision
+    from . import claude_vision as vision
 
     bar, box = screen.get("bar") or [], screen.get("box")
     if not box or not bar or not vision.available():

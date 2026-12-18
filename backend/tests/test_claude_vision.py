@@ -11,7 +11,7 @@ def client():
     with TestClient(app) as c:
         yield c
 
-from app import settings, vision
+from app import claude_vision as vision, settings
 
 
 def test_key_is_never_returned_by_the_api(client):
