@@ -19,6 +19,9 @@ export function SourceBadge({ source, confirmed }) {
   if (source === 'auto') {
     return <span className="badge auto" title="Detected by the AI model">{confirmed ? 'AI ✓' : 'AI ?'}</span>
   }
+  if (source === 'autopilot') {
+    return <span className="badge auto" title="Detected and counted automatically; no person checked it">auto</span>
+  }
   if (source === 'scoreboard') {
     return <span className="badge auto" title="Read from the livestream scoreboard">{confirmed ? 'board ✓' : 'board ?'}</span>
   }
@@ -56,8 +59,10 @@ export function StatTiles({ stats, compact }) {
       <Tile label="Success rate" value={fmtPct(stats.overall.success_rate)} />
       <Tile label="Median cycle (TeleOp)" value={fmtSec(teleop?.median_cycle_s)}
         sub={teleop?.fastest_cycle_s != null ? `Fastest ${fmtSec(teleop.fastest_cycle_s)}` : null} />
-      <Tile label="Untagged time" value={fmtSec(stats.idle_total_s)}
-        sub={stats.idle_pct != null ? `${fmtPct(stats.idle_pct)} of active time` : null} />
+      {stats.tag_count > 0 && (
+        <Tile label="Untagged time" value={fmtSec(stats.idle_total_s)}
+          sub={stats.idle_pct != null ? `${fmtPct(stats.idle_pct)} of active time` : null} />
+      )}
       {stats.overall.estimated_points != null && (
         <Tile label="Est. points" value={fmtNum(stats.overall.estimated_points)} />
       )}

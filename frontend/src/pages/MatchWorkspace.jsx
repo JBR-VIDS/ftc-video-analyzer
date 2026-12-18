@@ -5,6 +5,7 @@ import {
   AllianceBadge, CaptureWarning, ErrorBox, Loading, SourceBadge, StatTiles, Warnings,
 } from '../components/common.jsx'
 import Timeline from '../components/Timeline.jsx'
+import AnalysisPanel from '../components/Analysis.jsx'
 import GoalOverlay from '../components/GoalOverlay.jsx'
 import { eventTypeMap, fmtTime, periodAt, periodLabel } from '../util.js'
 
@@ -198,7 +199,7 @@ export default function MatchWorkspace() {
     if (!window.confirm('Delete this match, its video, and all its tags? This cannot be undone.')) return
     try {
       await api.deleteMatch(id)
-      navigate('/')
+      navigate('/matches')
     } catch (e) { setError(e) }
   }
 
@@ -277,6 +278,8 @@ export default function MatchWorkspace() {
 
       <ErrorBox error={error} />
       {match.camera_moved && <div style={{ marginBottom: 12 }}><CaptureWarning match={match} /></div>}
+
+      {match.has_video && <div style={{ marginBottom: 16 }}><AnalysisPanel key={match.has_video} matchId={id} onChange={refresh} /></div>}
 
       <div className="workspace">
         <div>

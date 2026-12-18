@@ -11,9 +11,18 @@ export default function Dashboard() {
   const navigate = useNavigate()
 
   useEffect(() => {
-    Promise.all([api.matches(), api.teams()])
-      .then(([m, t]) => { setMatches(m); setTeams(t) })
-      .catch(setError)
+    let stop = false
+    let timer
+    const load = () => Promise.all([api.matches(), api.teams()])
+      .then(([m, t]) => {
+        if (stop) return
+        setMatches(m); setTeams(t)
+        // Keep refreshing while the app is still analyzing something.
+        if (m.some((x) => x.analysis_status === 'queued' || x.analysis_status === 'running')) timer = setTimeout(load, 3000)
+      })
+      .catch((e) => !stop && setError(e))
+    load()
+    return () => { stop = true; clearTimeout(timer) }
   }, [])
 
   if (error) return <ErrorBox error={error} />
@@ -25,10 +34,10 @@ export default function Dashboard() {
         <h2>Analyze your first match</h2>
         <div className="muted">Use footage you have permission to analyze.</div>
         <div className="steps">
-          <div><b>1</b> Record with the phone app, or upload a video here</div>
-          <div><b>2</b> Mark the moment autonomous starts</div>
-          <div><b>3</b> Tag actions with keyboard shortcuts as you watch</div>
-          <div><b>4</b> Open the report for stats and exports</div>
+          <div><b>1</b> Record with the phone app (or upload a video here)</div>
+          <div><b>2</b> That's it: the video uploads and is analyzed automatically</div>
+          <div><b>3</b> Open the report when the status says "Analyzed"</div>
+          <div><b>4</b> Optional: correct anything by hand in the tagging view</div>
         </div>
         <div className="row" style={{ justifyContent: 'center' }}>
           <Link to="/phone" className="btn">Pair the phone recorder</Link>
@@ -40,7 +49,7 @@ export default function Dashboard() {
 
   const shown = teamFilter ? matches.filter((m) => String(m.team_number) === teamFilter) : matches
   const tagged = matches.filter((m) => m.action_count > 0).length
-  const needsWork = matches.filter((m) => !m.has_video || m.start_offset == null || m.action_count === 0)
+  const needsWork = matches.filter((m) => !m.has_video || m.analysis_status === 'failed')
 
   return (
     <>
@@ -59,7 +68,7 @@ export default function Dashboard() {
         <Tile label="Matches" value={matches.length} sub={`${tagged} tagged`} />
         <Tile label="Teams" value={teams.length} />
         <Tile label="Tagged actions" value={matches.reduce((n, m) => n + m.action_count, 0)} />
-        <Tile label="Need attention" value={needsWork.length} sub="no video, start, or tags" />
+        <Tile label="Need attention" value={needsWork.length} sub="no video or analysis failed" />
       </div>
 
       <div className="panel">
@@ -88,6 +97,10 @@ export default function Dashboard() {
                 <td className="r">{m.action_count}</td>
                 <td className="small">
                   {!m.has_video ? <span className="muted">No video</span>
+                    : m.analysis_status === 'queued' ? <span className="muted">⏳ Waiting to analyze</span>
+                    : m.analysis_status === 'running' ? <span className="muted">⏳ Analyzing: {m.analysis_stage}</span>
+                    : m.analysis_status === 'failed' ? <span style={{ color: 'var(--critical)' }}>Analysis failed</span>
+                    : m.analysis_status === 'done' && m.action_count === 0 ? <span style={{ color: 'var(--good)' }}>Analyzed</span>
                     : m.start_offset == null ? <span style={{ color: 'var(--warning)' }}>Set match start</span>
                     : m.action_count === 0 ? <span className="muted">Ready to tag</span>
                     : <span style={{ color: 'var(--good)' }}>Tagged</span>}

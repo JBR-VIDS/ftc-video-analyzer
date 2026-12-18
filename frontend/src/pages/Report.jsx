@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { api } from '../api.js'
 import { CycleChart } from '../components/Charts.jsx'
 import { AllianceBadge, CaptureWarning, ErrorBox, Loading, SourceBadge, StatTiles, Warnings } from '../components/common.jsx'
+import AnalysisPanel from '../components/Analysis.jsx'
 import Timeline from '../components/Timeline.jsx'
 import { eventTypeMap, fmtNum, fmtPct, fmtSec, fmtTime, periodAt, periodLabel } from '../util.js'
 
@@ -52,6 +53,8 @@ export default function Report() {
       {match.camera_moved && <div style={{ marginBottom: 16 }}><CaptureWarning match={match} /></div>}
 
       <StatTiles stats={stats} />
+
+      <AnalysisPanel matchId={id} matchLength={season.periods[season.periods.length - 1].end} />
 
       <div className="panel" style={{ marginTop: 16 }}>
         <div className="panel-head"><h2>Timeline</h2></div>

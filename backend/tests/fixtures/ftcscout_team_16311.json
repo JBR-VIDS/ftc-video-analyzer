@@ -1,0 +1,157 @@
+{
+ "number": 16311,
+ "name": "ViperBots Recoil",
+ "events": [
+  {
+   "eventCode": "USTXCEBHM2",
+   "event": {
+    "name": "CTX Blackjack Hearts League Meet 2",
+    "start": "2026-12-12",
+    "end": "2026-12-12",
+    "timezone": "America/Chicago"
+   },
+   "matches": [
+    {
+     "alliance": "Red",
+     "station": "Two",
+     "match": {
+      "id": 4,
+      "matchNum": 4,
+      "series": 0,
+      "tournamentLevel": "Quals",
+      "description": "Q-4",
+      "hasBeenPlayed": true,
+      "actualStartTime": "2026-12-12T19:53:36.807Z",
+      "postResultTime": "2026-12-12T19:57:46.454Z",
+      "teams": [
+       {
+        "teamNumber": 11503,
+        "alliance": "Red",
+        "station": "One"
+       },
+       {
+        "teamNumber": 16311,
+        "alliance": "Red",
+        "station": "Two"
+       },
+       {
+        "teamNumber": 24153,
+        "alliance": "Blue",
+        "station": "One"
+       },
+       {
+        "teamNumber": 39209,
+        "alliance": "Blue",
+        "station": "Two"
+       }
+      ],
+      "scores": {
+       "red": {
+        "autoPoints": 16,
+        "dcPoints": 59,
+        "totalPoints": 75,
+        "totalPointsNp": 75,
+        "penaltyPointsByOpp": 0,
+        "autoLeavePoints": 6,
+        "autoParkPoints": 10,
+        "autoHivePoints": 0,
+        "autoHiveTips": 0,
+        "dcHivePoints": 48,
+        "dcFlowerPoints": 0,
+        "dcGardenPoints": 1,
+        "dcParkPoints": 10,
+        "tips": 2
+       },
+       "blue": {
+        "autoPoints": 26,
+        "dcPoints": 31,
+        "totalPoints": 57,
+        "totalPointsNp": 57,
+        "penaltyPointsByOpp": 0,
+        "autoLeavePoints": 6,
+        "autoParkPoints": 0,
+        "autoHivePoints": 20,
+        "autoHiveTips": 1,
+        "dcHivePoints": 20,
+        "dcFlowerPoints": 0,
+        "dcGardenPoints": 1,
+        "dcParkPoints": 10,
+        "tips": 2
+       }
+      }
+     }
+    },
+    {
+     "alliance": "Red",
+     "station": "Two",
+     "match": {
+      "id": 19,
+      "matchNum": 19,
+      "series": 0,
+      "tournamentLevel": "Quals",
+      "description": "Q-19",
+      "hasBeenPlayed": true,
+      "actualStartTime": "2026-12-12T21:45:11.135Z",
+      "postResultTime": "2026-12-12T21:49:17.259Z",
+      "teams": [
+       {
+        "teamNumber": 4545,
+        "alliance": "Red",
+        "station": "One"
+       },
+       {
+        "teamNumber": 16311,
+        "alliance": "Red",
+        "station": "Two"
+       },
+       {
+        "teamNumber": 28482,
+        "alliance": "Blue",
+        "station": "One"
+       },
+       {
+        "teamNumber": 35827,
+        "alliance": "Blue",
+        "station": "Two"
+       }
+      ],
+      "scores": {
+       "red": {
+        "autoPoints": 36,
+        "dcPoints": 55,
+        "totalPoints": 91,
+        "totalPointsNp": 91,
+        "penaltyPointsByOpp": 0,
+        "autoLeavePoints": 6,
+        "autoParkPoints": 10,
+        "autoHivePoints": 20,
+        "autoHiveTips": 1,
+        "dcHivePoints": 42,
+        "dcFlowerPoints": 0,
+        "dcGardenPoints": 3,
+        "dcParkPoints": 10,
+        "tips": 3
+       },
+       "blue": {
+        "autoPoints": 16,
+        "dcPoints": 80,
+        "totalPoints": 96,
+        "totalPointsNp": 96,
+        "penaltyPointsByOpp": 0,
+        "autoLeavePoints": 6,
+        "autoParkPoints": 10,
+        "autoHivePoints": 0,
+        "autoHiveTips": 0,
+        "dcHivePoints": 64,
+        "dcFlowerPoints": 0,
+        "dcGardenPoints": 6,
+        "dcParkPoints": 10,
+        "tips": 3
+       }
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

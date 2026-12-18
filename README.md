@@ -4,16 +4,45 @@ Three parts that work together:
 
 | Part | Folder | What it does |
 |---|---|---|
-| **Desktop app** | `desktop/` (wraps `backend/` + `frontend/`) | Runs on the team laptop: receives videos, stores them, tagging, stats, reports |
-| **Android recorder** | `recorder/` | Films matches with filming rules enforced, uploads them to the laptop over Wi-Fi |
+| **Desktop app** | `desktop/` (wraps `backend/` + `frontend/`) | Runs on the team laptop (Windows installer available): receives videos and **analyzes them automatically** |
+| **Android recorder** | `recorder/` | Films matches with filming rules enforced, uploads them to the laptop over Wi-Fi, stops recording by itself |
 | Backend + web UI | `backend/`, `frontend/` | The engine the desktop app runs; also usable on their own for development |
 
-**What's automatic:**
-- **Livestream recordings (YouTube, Twitch, screen recordings):** *Read livestream scoreboard* reads the on-screen score and timestamps every alliance score. No training needed; tested on a real BIOBUZZ stream. It knows the *alliance* scored, not which robot, so a person confirms the ones their robot made.
-- **Phone or any fixed-camera footage:** *Auto-detect scores* runs a trained AI model on the goal and suggests score tags with a confidence level. **No real model exists yet.** It must be trained on your own tagged matches (see "AI score detection" below). The pipeline was proven on synthetic test videos.
-- Everything the app detects waits as an unconfirmed tag and never counts in stats until a person confirms it.
+## Using it (the short version)
 
-This is **Stage 2: the manual MVP**. There is no computer vision yet, so every tag is placed by a person and marked `manual`. The database already has `source`, `confidence`, and `confirmed` fields, so auto-detected tags can be added in Stage 3 and kept separate from human-confirmed ones.
+1. Install the desktop app, open it, type your **team number** once.
+2. **Drag your match videos onto the Season page** (or copy them into the inbox folder shown there). Nothing else to fill in.
+3. Come back in a few minutes: each match is tied to its official result, and the Season page shows how your team is **growing**.
+
+**What it tracks per match** (about 25 numbers, all automatic): alliance and opponent score, margin, win; autonomous points (leave, park, hive); TeleOp points (hive, flower, garden); endgame park; tips; bonus ranking points; penalties given and received; fouls; and from your video: how busy the field was in autonomous, TeleOp and the last 30 s, seconds with nothing moving, camera steadiness, and hand-tagged scores if you add any. **Growth** compares the first half of your matches to the second half per metric (and the per-match trend), and only calls it "improving" or "declining" when the change is bigger than the match-to-match noise. Penalties going down counts as improving.
+The season history also includes every official match your team played that you **didn't** film (from FTCScout), plus per-event rank, record and OPR.
+
+## The automatic pipeline (no human steps after upload)
+
+The moment a video arrives (from the phone, or uploaded in the app), the laptop analyzes it in the background. Nobody presses anything. Status shows on the dashboard ("Analyzing…" → "Analyzed"), and the match page and report show the results.
+
+| Stage | What it does | Needs | Status |
+|---|---|---|---|
+| Check video | Decodes it; converts odd phone formats to H.264 | bundled ffmpeg | tested |
+| **Official result** | Finds this exact match on [FTCScout](https://ftcscout.org) from the team number and *when the video was recorded* (Pixel file name or file timestamp), then pulls the real alliances, partners and scores with the auto/TeleOp/endgame breakdown. Fixes a wrongly entered alliance or match number from the recording time | internet | **tested live on 2 real matches** |
+| **Match start** | Three independent clues, best first: (1) the **field clock read from the video** (RapidOCR, bundled), (2) the field **buzzers** in the audio, (3) the official start time. Reports all of them and warns if they disagree by more than 2 s. A person's manual start is never overwritten | any one of them | **tuned on 2 real matches**: clock, audio and official agreed within 0.5 s |
+| **Field activity** | Heatmap and activity over time, with the phone's own shake subtracted out (footage is handheld), plus quiet stretches | nothing | tested on 2 real matches; plausible, not validated against hand counts |
+| **Scores, livestream** | Reads the on-screen score: alliance scores and each change | Tesseract OCR | tested on a real BIOBUZZ stream (v0.3); compared with the official total when available |
+| **Scores, phone footage** | Runs the goal model; detections at or above the season's `auto_accept_confidence` are counted automatically (marked `auto`), weaker ones stay as suggestions | a trained model | **no real model exists yet** |
+
+Official **alliance** scores arrive automatically for any match on FTCScout. What the video adds, and what still has no source: *which robot* scored, made vs missed, cycle times.
+
+**What is honestly NOT autonomous yet**
+- **Counting scores from phone video needs a trained model, and none exists.** Training needs tagged matches (the manual tagging view still exists for that). Until a model is installed, phone matches get timing and activity but no score counts, and the report says so.
+- The goal position comes from `default_goals` in the season config. It is empty, because the BIOBUZZ field geometry isn't in this repo. Fill it in (fractions of the frame for a correctly framed shot) or the model has nowhere to look.
+- A model trained only on synthetic data is detected and its detections are **never** auto-counted.
+- Timing was tuned on **two** recordings from one event, one phone (Pixel). Other phones, other fields' timer screens, or a recording where the clock isn't visible will lean on the audio and the official start time. If the timer font or layout differs a lot, check `backend/app/clock.py` first.
+- The official lookup relies on the phone's clock (and the scorekeeper's) being roughly right. A recording time that's off by more than ~90 s falls back to the match number you typed.
+- Activity is everything moving in view, spectators and referees included. It doesn't tell robots apart or say which one is yours; "quiet" isn't one robot's idle time.
+- Scores from the official result and the livestream scoreboard are alliance totals, not credited to one robot.
+- The Windows installer is built by the GitHub workflow; it has not been built or run on Windows in this session.
+
+The manual tagging tools below still exist: use them to correct the automatic results and to create the training data a score model needs. Hand tags are marked `manual`. The database already has `source`, `confidence`, and `confirmed` fields, so auto-detected tags can be added in Stage 3 and kept separate from human-confirmed ones.
 
 ## What works
 
@@ -28,7 +57,7 @@ This is **Stage 2: the manual MVP**. There is no computer vision yet, so every t
 
 ## Setup
 
-You need **Python 3.11+**, **Node.js 22.12+** (get the LTS from nodejs.org), and **Git**. ffmpeg is optional (used to convert videos the browser can't play).
+You need **Python 3.11+**, **Node.js 22.12+** (get the LTS from nodejs.org), and **Git**. ffmpeg is bundled via pip (`imageio-ffmpeg`).
 
 ### 1. Backend (terminal 1)
 
@@ -155,7 +184,7 @@ This builds in Expo's cloud (needs a free Expo account) and gives you a link to 
 4. The video uploads automatically when the laptop is reachable. If it isn't, it waits on the phone and you can retry later. Retries never create duplicates.
 5. The phone's gyroscope watches for movement during recording. If it moves for more than about a second, the match is flagged on the laptop as a poor fit for automatic analysis.
 
-**What the recorder doesn't do yet:** start and stop automatically from the field sounds. That detection will run on the laptop from the recorded audio, which is why the recorder captures sound.
+**Stopping:** recording stops by itself at 4:00 (a match is about 2:38), so nobody has to be at the phone at the buzzer. The laptop finds the real start in the audio.
 
 ## AI score detection
 
@@ -270,6 +299,15 @@ frontend/
 - Only analyze footage you have permission to use.
 - To use PostgreSQL later, set the `DATABASE_URL` environment variable. Before real users depend on it, add Alembic migrations (right now tables are created automatically, and changing a model means deleting `data/app.db`).
 
+## Recoil 16311 tab
+
+The **Recoil 16311** tab compiles the whole BIOBUZZ season for the team: record, average and best scores, auto/TeleOp/endgame breakdown, trend chart, per-event stats (rank, OPR), alliance partners and opponents, and a row for every played match with its official numbers. Matches that have a recording also show what the video analysis found (live score at the end of auto and at the buzzer). **Download all data (CSV)** exports the lot. Official data covers every match, but video analysis only exists for matches you've uploaded; the tab lists which matches still have no recording.
+
+## Claude key and live analysis
+
+- **Claude API key (optional).** Paste it in Settings. The scoreboard is still read by OCR on your laptop; with a key, two small crops of the scoreboard screen (end of auto and the last reading, never whole frames or people) are also sent to Claude, and any disagreement becomes a warning on the match. The key is stored only in the app's local settings file and is never sent back to the browser. It needs internet at the laptop and costs a few cents per match at most.
+- **Live analysis.** `POST /api/live/{match_id}/frame` takes one JPEG about once a second and updates the live view (clock, red/blue score, scoring events) within a second or two; `POST /api/live/{match_id}/finish` ends it. `python tools/simulate_live.py MATCH_ID video.mp4` replays a recording into a running app as if it were being filmed (tested on a real clip: no dropped frames at 1x). **The phone recorder does not stream frames yet**, so live analysis currently runs from the simulator or any client that posts frames. The finished video still gets the full offline analysis.
+
 ## Known limitations
 
 - **iPhone HEVC `.mov` files won't play in Chrome.** Convert first:
@@ -277,13 +315,15 @@ frontend/
 - Browser seeking is accurate to about a frame, not guaranteed frame-exact.
 - One robot per Match row. Analyzing all 4 robots means 4 rows sharing a video (upload it once per row for now).
 - No user accounts: it's a single-user local app. Accounts come in Stage 5, when other teams use a hosted version.
-- No automatic detection of any kind yet.
+- **Scores from phone video:** if the field scoreboard is in frame, the app reads the live red/blue totals off it (alliance level, never per robot). On real1 it matched the screen exactly: 16/26 at the end of auto and 56/46 at the buzzer. The official total (75/57) is higher because the field adds end-of-match scoring and penalties after the buzzer, so the app reports the live score and the official total separately. Per-robot scoring and made/missed need a trained model (see above).
+- Tuned on three recordings from one phone at one event. Other phones/venues may need the timing constants adjusted.
+- The Android recorder bundles cleanly (`expo export`) but has not been run on a device in this environment.
 
 ## Roadmap to automatic analysis
 
 The recorder exists so this becomes possible. In order:
 
-1. **Match timing from audio (next).** Find the field's start, end-of-auto, and end sounds in the recording, and set the match start automatically. This needs a few real recorded matches to tune.
+1. ~~Match timing from audio~~ **Built**, needs tuning on real recordings.
 2. **Official scores.** Pull exact auto/TeleOp alliance scores from FIRST's FTC Events API.
 3. ~~Score detection~~ **Built:** scoreboard reading (livestreams) + trainable goal model (needs real data).
 4. **Robot detection + tracking.** Label frames from recorder footage, train a detector, and track all four robots. That yields movement heatmaps, real idle time, time in zones, and defense.

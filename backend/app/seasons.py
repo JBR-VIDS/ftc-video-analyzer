@@ -30,6 +30,16 @@ class EventType(BaseModel):
     color: str = "#888888"
 
 
+class Goal(BaseModel):
+    """Where a scoring goal sits in the frame, as 0..1 fractions of the picture. Because the
+    recorder makes people frame the whole field inside corner guides, one position per game
+    is close enough to point the model at the goal without anyone drawing a box."""
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+    w: float = Field(gt=0, le=1)
+    h: float = Field(gt=0, le=1)
+
+
 class Season(BaseModel):
     key: str
     name: str
@@ -38,6 +48,13 @@ class Season(BaseModel):
     periods: list[Period]
     inactivity_threshold_s: float = 8
     event_types: list[EventType]
+    # Field sounds, in match seconds (0 = start buzzer). Used to find the match inside a recording.
+    sound_cues: list[float] = Field(default_factory=list)
+    # Default goal boxes for the automatic score detector (see Goal).
+    default_goals: list[Goal] = Field(default_factory=list, max_length=4)
+    # Model detections at or above this confidence are counted without a person checking.
+    ftcscout_season: Optional[int] = None  # FTCScout's year number for this game, to look up official results
+    auto_accept_confidence: float = Field(default=0.8, ge=0, le=1)
 
     @model_validator(mode="after")
     def check_consistency(self):

@@ -5,7 +5,7 @@
 # Output: desktop/dist/FTC Video Analyzer/   (and "FTC Video Analyzer.app" on macOS)
 import sys
 from pathlib import Path
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 ROOT = Path(SPECPATH).resolve().parent
 DIST = ROOT / "frontend" / "dist"
@@ -16,7 +16,7 @@ if not (DIST / "index.html").exists():
 hidden = (
     collect_submodules("uvicorn")
     + collect_submodules("app")
-    + ["multipart", "python_multipart", "sqlalchemy.dialects.sqlite"]
+    + ["multipart", "python_multipart", "sqlalchemy.dialects.sqlite", "imageio_ffmpeg"] + collect_submodules("rapidocr_onnxruntime")
 )
 
 a = Analysis(
@@ -25,7 +25,7 @@ a = Analysis(
     datas=[
         (str(ROOT / "backend" / "seasons"), "seasons"),
         (str(DIST), "frontend_dist"),
-    ],
+    ] + collect_data_files("imageio_ffmpeg") + collect_data_files("rapidocr_onnxruntime"),  # the bundled ffmpeg: audio for match timing
     hiddenimports=hidden,
     # Training-only and unused heavy packages: never ship them in the app.
     excludes=["tkinter", "pytest", "torch", "torchvision", "onnx", "scipy", "pandas", "matplotlib", "IPython"],
@@ -51,7 +51,7 @@ if sys.platform == "darwin":
         name="FTC Video Analyzer.app",
         bundle_identifier="org.ftcvideoanalyzer.desktop",
         icon=str(ICON),
-        version="0.3.0",
+        version="0.4.0",
         info_plist={"NSHighResolutionCapable": True, "LSMinimumSystemVersion": "11.0",
-                    "CFBundleShortVersionString": "0.3.0"},
+                    "CFBundleShortVersionString": "0.4.0"},
     )
