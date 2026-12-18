@@ -118,7 +118,7 @@ def read_screen(video_path: str, with_bar: bool = True, on_sample=None) -> dict:
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     total = cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0
     every = max(1, int(round(fps / SAMPLE_HZ)))
-    clock_samples, bar_samples, hint, i = [], [], None, 0
+    clock_samples, bar_samples, hint, i, scale = [], [], None, 0, 1.0
     while cap.grab():
         if i % every == 0:
             ok, frame = cap.retrieve()
@@ -144,7 +144,8 @@ def read_screen(video_path: str, with_bar: bool = True, on_sample=None) -> dict:
                            "clock": value, "bar": bar_samples[-1] if bar_samples else None})
         i += 1
     cap.release()
-    return {"clock": clock_samples, "bar": bar_samples}
+    last_box = tuple(v * scale for v in hint) if hint else None  # full-resolution clock box, for cropping the scoreboard
+    return {"clock": clock_samples, "bar": bar_samples, "box": last_box}
 
 
 def fit_clock(samples: list[tuple[float, int]], auto_s: float = 30, teleop_s: float = 120,

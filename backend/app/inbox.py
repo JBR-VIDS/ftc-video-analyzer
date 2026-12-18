@@ -131,13 +131,15 @@ def stop_watcher() -> None:
 class SettingsUpdate(BaseModel):
     our_team: Optional[int] = Field(default=None, ge=1, le=99999)
     watch_dir: Optional[str] = Field(default=None, max_length=500)
+    anthropic_key: Optional[str] = Field(default=None, max_length=300)  # "" removes it
 
 
 @router.get("/settings")
 def read_settings(session: Session = Depends(get_session)):
     s = settings.load()
     inferred = our_team(session)
-    return {**s, "team": inferred, "needs_setup": inferred is None, "default_watch_dir": str(settings.DEFAULT_WATCH)}
+    key = s.pop("anthropic_key", None)  # the key itself is never sent back to the browser
+    return {**s, "has_anthropic_key": bool(key), "team": inferred, "needs_setup": inferred is None, "default_watch_dir": str(settings.DEFAULT_WATCH)}
 
 
 @router.put("/settings")

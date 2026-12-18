@@ -299,6 +299,11 @@ frontend/
 - Only analyze footage you have permission to use.
 - To use PostgreSQL later, set the `DATABASE_URL` environment variable. Before real users depend on it, add Alembic migrations (right now tables are created automatically, and changing a model means deleting `data/app.db`).
 
+## Claude key and live analysis
+
+- **Claude API key (optional).** Paste it in Settings. The scoreboard is still read by OCR on your laptop; with a key, two small crops of the scoreboard screen (end of auto and the last reading, never whole frames or people) are also sent to Claude, and any disagreement becomes a warning on the match. The key is stored only in the app's local settings file and is never sent back to the browser. It needs internet at the laptop and costs a few cents per match at most.
+- **Live analysis.** `POST /api/live/{match_id}/frame` takes one JPEG about once a second and updates the live view (clock, red/blue score, scoring events) within a second or two; `POST /api/live/{match_id}/finish` ends it. `python tools/simulate_live.py MATCH_ID video.mp4` replays a recording into a running app as if it were being filmed (tested on a real clip: no dropped frames at 1x). **The phone recorder does not stream frames yet**, so live analysis currently runs from the simulator or any client that posts frames. The finished video still gets the full offline analysis.
+
 ## Known limitations
 
 - **iPhone HEVC `.mov` files won't play in Chrome.** Convert first:

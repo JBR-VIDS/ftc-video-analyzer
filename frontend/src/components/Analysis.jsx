@@ -43,6 +43,7 @@ const METHOD = {
 export default function AnalysisPanel({ matchId, onChange, matchLength = 158 }) {
   const [a, setA] = useState(null)
   const [error, setError] = useState(null)
+  const [streaming, setStreaming] = useState(false)
 
   useEffect(() => {
     let stop = false
@@ -62,6 +63,17 @@ export default function AnalysisPanel({ matchId, onChange, matchLength = 158 }) 
     return () => { stop = true; clearTimeout(timer) }
   }, [matchId])
 
+  // a phone (or the simulator) may be streaming this match right now
+  useEffect(() => {
+    let stop = false, timer
+    const tick = async () => {
+      try { const r = await api.live(matchId); if (!stop) setStreaming(!!r.live?.streaming) } catch { /* ignore */ }
+      if (!stop) timer = setTimeout(tick, 2000)
+    }
+    tick()
+    return () => { stop = true; clearTimeout(timer) }
+  }, [matchId])
+
   if (error) return <div className="panel"><div className="muted">Analysis status unavailable: {String(error.message || error)}</div></div>
   if (!a) return null
   const rerun = async () => { await api.analyze(matchId); setA({ ...a, status: 'queued', stage: 'waiting' }); window.setTimeout(() => api.analysis(matchId).then(setA), 500) }
@@ -73,7 +85,8 @@ export default function AnalysisPanel({ matchId, onChange, matchLength = 158 }) 
         <h2>Automatic analysis</h2>
         <button className="btn btn-sm no-print" onClick={rerun} disabled={a.status === 'running' || a.status === 'queued'}>Re-run</button>
       </div>
-      {!a.status && <div className="muted">Not analyzed yet: it starts by itself once a video is uploaded.</div>}
+      {streaming && <><div className="small" style={{ color: 'var(--good)' }}>● LIVE: analyzing as the match is filmed</div><LiveView matchId={matchId} fallbackStage="live" /></>}
+      {!a.status && !streaming && <div className="muted">Not analyzed yet: it starts by itself once a video is uploaded.</div>}
       {(a.status === 'queued' || a.status === 'running') && (
         a.status === 'queued' ? <div className="muted">⏳ Waiting in line…</div> : <LiveView matchId={matchId} fallbackStage={a.stage} />
       )}

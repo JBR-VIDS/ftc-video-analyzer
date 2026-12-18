@@ -372,6 +372,35 @@ def _reconcile(result: dict, warnings: list) -> None:
                             "penalties added later, or be misread).")
 
 
+def _vision_check(match: Match, screen: dict, summary: dict, start: Optional[float], warnings: list) -> Optional[list]:
+    """If an Anthropic key is saved, have Claude read the scoreboard at two moments (end of auto, the last reading)
+    and compare with OCR. Only small crops of the screen are sent."""
+    from . import vision
+
+    bar, box = screen.get("bar") or [], screen.get("box")
+    if not box or not bar or not vision.available():
+        return None
+    try:
+        late = [b for b in bar if b.get("red") is not None and b.get("blue") is not None]
+        pick = []
+        if late:
+            pick.append(late[-1])
+            if start is not None:
+                auto = [b for b in late if 0 < b["t"] - start <= 30]
+                if auto:
+                    pick.insert(0, auto[-1])
+        ocr = {b["t"]: (b["red"], b["blue"]) for b in pick}
+        result = vision.verify(match.video_path, box, sorted(ocr), ocr)
+    except Exception as exc:  # never let an optional check break the analysis
+        warnings.append(f"Claude vision check failed: {exc}")
+        return None
+    bad = [r for r in result if not r["agree"]]
+    if bad:
+        warnings.append("Claude read the scoreboard differently from the on-screen OCR at "
+                        + ", ".join(f"{r['t']}s" for r in bad) + ". Check the scores.")
+    return result
+
+
 def _detect_scores(session: Session, match: Match, season, start: Optional[float], info: dict, warnings: list,
                    screen: Optional[dict] = None) -> dict:
     from . import detect, scoreboard
@@ -396,7 +425,8 @@ def _detect_scores(session: Session, match: Match, season, start: Optional[float
         from . import scorebar
         summary = scorebar.summarize(screen["bar"], start)
         if summary["red"]["last"] is not None or summary["blue"]["last"] is not None:
-            return {"source": "scorebar", "summary": summary,
+            check = _vision_check(match, screen, summary, start, warnings)
+            return {"source": "scorebar", "summary": summary, "vision_check": check,
                     "alliance_scores": {s: {"final": summary[s]["last"], "at_auto_end": summary[s].get("at_auto_end")}
                                         for s in ("red", "blue")},
                     "note": "Alliance scores read off the field scoreboard in the video. Not credited to one robot, and "
